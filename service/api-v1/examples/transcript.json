@@ -1,0 +1,776 @@
+{
+  "description": "One space4 job from info to delete: the client loses the 201 once and a chunk once, and downloads the stems in pieces of chunk_bytes. Binary bodies are described by size, not included. Hashes are placeholders (SHA-256 of fixed labels), not of real audio.",
+  "api": {
+    "major": 1,
+    "minor": 0
+  },
+  "exchanges": [
+    {
+      "description": "is the server up at all (no auth)",
+      "request": {
+        "method": "GET",
+        "path": "/v1/health",
+        "headers": {}
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "health",
+        "json": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "description": "check versions and the model set before paying for anything",
+      "request": {
+        "method": "GET",
+        "path": "/v1/info",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "info",
+        "json": {
+          "api": {
+            "major": 1,
+            "minor": 0
+          },
+          "image": {
+            "version": "03.4",
+            "revision": "v03.4-0-g0000000",
+            "msst_commit": "6fdad13686bb7e84d029ec66f9dbe76e65c93ebf"
+          },
+          "device": {
+            "kind": "cuda",
+            "name": "NVIDIA A10",
+            "memory_gb": 24
+          },
+          "model_sets": [
+            {
+              "name": "specialist",
+              "default": false,
+              "stems": [
+                "drums",
+                "bass",
+                "other",
+                "vocals"
+              ],
+              "checkpoint_runs": 2,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "scnet_xl_ihf",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                },
+                {
+                  "name": "mel_roformer_kj_vocals",
+                  "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+                }
+              ]
+            },
+            {
+              "name": "ensemble4",
+              "default": false,
+              "stems": [
+                "drums",
+                "bass",
+                "other",
+                "vocals"
+              ],
+              "checkpoint_runs": 2,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "scnet_masked_xl_ihf",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                },
+                {
+                  "name": "bs_roformer_ep17",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                }
+              ]
+            },
+            {
+              "name": "space4",
+              "default": true,
+              "stems": [
+                "low",
+                "tops",
+                "music",
+                "vocals"
+              ],
+              "checkpoint_runs": 3,
+              "weights_ready": true,
+              "models": [
+                {
+                  "name": "scnet_xl_ihf",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                },
+                {
+                  "name": "mdx23c_drumsep_6stem",
+                  "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+                },
+                {
+                  "name": "mel_roformer_kj_vocals",
+                  "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+                }
+              ]
+            },
+            {
+              "name": "sw4",
+              "default": false,
+              "stems": [
+                "drums",
+                "bass",
+                "other",
+                "vocals"
+              ],
+              "checkpoint_runs": 1,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "bs_roformer_sw",
+                  "licence": "unclear: no licence from the author (jarredou); re-uploads state MIT or unknown — treat as unlicensed"
+                }
+              ]
+            },
+            {
+              "name": "space4polar",
+              "default": false,
+              "stems": [
+                "low",
+                "tops",
+                "music",
+                "vocals"
+              ],
+              "checkpoint_runs": 3,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "scnet_xl_ihf",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                },
+                {
+                  "name": "mdx23c_drumsep_6stem",
+                  "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+                },
+                {
+                  "name": "bs_polarformer_vocals",
+                  "licence": "no licence stated for the weights (MSST code: MIT); released by ZFTurbo in MSST v1.0.20"
+                }
+              ]
+            },
+            {
+              "name": "space4deux",
+              "default": false,
+              "stems": [
+                "low",
+                "tops",
+                "music",
+                "vocals"
+              ],
+              "checkpoint_runs": 3,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "scnet_xl_ihf",
+                  "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+                },
+                {
+                  "name": "mdx23c_drumsep_6stem",
+                  "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+                },
+                {
+                  "name": "mel_roformer_deux_vocals",
+                  "licence": "cc-by-nc-4.0 on the Hugging Face model card (becruily/mel-band-roformer-deux)"
+                }
+              ]
+            },
+            {
+              "name": "space4sw",
+              "default": false,
+              "stems": [
+                "low",
+                "tops",
+                "music",
+                "vocals"
+              ],
+              "checkpoint_runs": 3,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "bs_roformer_sw",
+                  "licence": "unclear: no licence from the author (jarredou); re-uploads state MIT or unknown — treat as unlicensed"
+                },
+                {
+                  "name": "mdx23c_drumsep_6stem",
+                  "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+                },
+                {
+                  "name": "mel_roformer_kj_vocals",
+                  "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+                }
+              ]
+            },
+            {
+              "name": "htdemucs_ft",
+              "default": false,
+              "stems": [
+                "drums",
+                "bass",
+                "other",
+                "vocals"
+              ],
+              "checkpoint_runs": 4,
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "htdemucs_ft",
+                  "licence": "Demucs repository: MIT; no separate licence stated for the weights"
+                }
+              ]
+            }
+          ],
+          "limits": {
+            "max_seconds": 1200.0,
+            "max_upload_bytes": 536870912,
+            "chunk_bytes": 33554432,
+            "formats": [
+              "flac",
+              "wav",
+              "aiff"
+            ],
+            "channels": [
+              1,
+              2
+            ],
+            "output_sample_rate": 44100,
+            "upload_idle_seconds": 600,
+            "job_timeout_seconds": 1800,
+            "result_ttl_seconds": 3600,
+            "max_queued_jobs": 8
+          },
+          "cost_hint": {
+            "gpu_seconds_per_audio_second_per_run": 0.3,
+            "measured": false
+          }
+        }
+      }
+    },
+    {
+      "description": "create the job",
+      "request": {
+        "method": "POST",
+        "path": "/v1/jobs",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510:space4"
+        },
+        "shape": "create_job_request",
+        "json": {
+          "model_set": "space4",
+          "bytes": 75000000,
+          "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
+          "format": "flac"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "Location": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb"
+        },
+        "shape": "job",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "uploading",
+          "chunk_bytes": 33554432,
+          "upload_offset": 0,
+          "expires_at": "2026-11-30T20:10:00Z"
+        }
+      }
+    },
+    {
+      "description": "the 201 was lost: the same request finds the same job",
+      "request": {
+        "method": "POST",
+        "path": "/v1/jobs",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510:space4"
+        },
+        "shape": "create_job_request",
+        "json": {
+          "model_set": "space4",
+          "bytes": 75000000,
+          "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
+          "format": "flac"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "Location": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb"
+        },
+        "shape": "job",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "uploading",
+          "chunk_bytes": 33554432,
+          "upload_offset": 0,
+          "expires_at": "2026-11-30T20:10:00Z"
+        }
+      }
+    },
+    {
+      "description": "chunk 1",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "33554432",
+          "Content-Range": "bytes 0-33554431/75000000"
+        },
+        "binary": {
+          "bytes": 33554432,
+          "note": "bytes 0..33554431 of the track file"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Upload-Offset": "33554432"
+        }
+      }
+    },
+    {
+      "description": "chunk 2: the connection breaks mid-chunk, no response",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "33554432",
+          "Content-Range": "bytes 33554432-67108863/75000000"
+        },
+        "binary": {
+          "bytes": 33554432,
+          "note": "bytes 33554432..67108863 of the track file"
+        }
+      },
+      "response": {
+        "status": null,
+        "headers": {},
+        "note": "connection lost; the chunk does not count"
+      }
+    },
+    {
+      "description": "resume: ask how much arrived",
+      "request": {
+        "method": "HEAD",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Upload-Offset": "33554432"
+        }
+      }
+    },
+    {
+      "description": "chunk 2 again",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "33554432",
+          "Content-Range": "bytes 33554432-67108863/75000000"
+        },
+        "binary": {
+          "bytes": 33554432,
+          "note": "bytes 33554432..67108863 of the track file"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Upload-Offset": "67108864"
+        }
+      }
+    },
+    {
+      "description": "chunk 3, the last, shorter",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "7891136",
+          "Content-Range": "bytes 67108864-74999999/75000000"
+        },
+        "binary": {
+          "bytes": 7891136,
+          "note": "bytes 67108864..74999999 of the track file"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Upload-Offset": "75000000"
+        }
+      }
+    },
+    {
+      "description": "start: size, hash and header checked, queued",
+      "request": {
+        "method": "POST",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/start",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "queued",
+          "stage": "queued",
+          "progress": 0.0,
+          "queue_position": 0,
+          "upload_offset": 75000000,
+          "audio_seconds": 664.0,
+          "model_set": "space4",
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "poll while running",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "running",
+          "stage": "model 1/3 (scnet_xl_ihf)",
+          "progress": 0.0,
+          "queue_position": 0,
+          "upload_offset": 75000000,
+          "audio_seconds": 664.0,
+          "model_set": "space4",
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "poll while running",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "running",
+          "stage": "model 2/3 (mdx23c_drumsep_6stem)",
+          "progress": 0.33,
+          "queue_position": 0,
+          "upload_offset": 75000000,
+          "audio_seconds": 664.0,
+          "model_set": "space4",
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "poll while running",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "running",
+          "stage": "model 3/3 (mel_roformer_kj_vocals)",
+          "progress": 0.67,
+          "queue_position": 0,
+          "upload_offset": 75000000,
+          "audio_seconds": 664.0,
+          "model_set": "space4",
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "poll: done",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "state": "done",
+          "stage": "done",
+          "progress": 1.0,
+          "queue_position": null,
+          "upload_offset": 75000000,
+          "audio_seconds": 664.0,
+          "model_set": "space4",
+          "result": {
+            "stem_names": [
+              "low",
+              "tops",
+              "music",
+              "vocals"
+            ],
+            "files": [
+              {
+                "n": 1,
+                "name": "low",
+                "bytes": 40000000,
+                "sha256": "e77b4791cac0beed0c135d1ebdaf2883d3ce8dd1cd89a6356b00b64337aeee04"
+              },
+              {
+                "n": 2,
+                "name": "tops",
+                "bytes": 31250112,
+                "sha256": "dcea084614248ffc77e9be9866d73ba9fa4efa0e115d495c90712ab1f7ee671a"
+              },
+              {
+                "n": 3,
+                "name": "music",
+                "bytes": 28904337,
+                "sha256": "0a808d396922cb1befc9b587d38170c50bc06fd74c2bfbf053020284ce472a21"
+              },
+              {
+                "n": 4,
+                "name": "vocals",
+                "bytes": 24118906,
+                "sha256": "4c34dff4b000dbe5a9353e2a92592fddc1cd02a9357bda174ad1a9fd1e21685c"
+              }
+            ],
+            "sample_rate": 44100,
+            "gain": 0.8912509381337456,
+            "gpu_seconds": 571.3,
+            "gpu": "NVIDIA A10",
+            "residual_db": -112.4
+          },
+          "error": null,
+          "expires_at": "2026-11-30T21:23:40Z"
+        }
+      }
+    },
+    {
+      "description": "stem 1, bytes 0-33554431",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/1",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Range": "bytes=0-33554431"
+        }
+      },
+      "response": {
+        "status": 206,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Content-Length": "33554432",
+          "Content-Range": "bytes 0-33554431/40000000",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"e77b4791cac0beed0c135d1ebdaf2883d3ce8dd1cd89a6356b00b64337aeee04\"",
+          "Content-Disposition": "attachment; filename=\"1 - low.flac\""
+        },
+        "binary": {
+          "bytes": 33554432,
+          "note": "bytes 0..33554431 of stem 1"
+        }
+      }
+    },
+    {
+      "description": "stem 1, bytes 33554432-39999999",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/1",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Range": "bytes=33554432-67108863"
+        }
+      },
+      "response": {
+        "status": 206,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Content-Length": "6445568",
+          "Content-Range": "bytes 33554432-39999999/40000000",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"e77b4791cac0beed0c135d1ebdaf2883d3ce8dd1cd89a6356b00b64337aeee04\"",
+          "Content-Disposition": "attachment; filename=\"1 - low.flac\""
+        },
+        "binary": {
+          "bytes": 6445568,
+          "note": "bytes 33554432..39999999 of stem 1"
+        }
+      }
+    },
+    {
+      "description": "stem 2, bytes 0-31250111",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/2",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Range": "bytes=0-33554431"
+        }
+      },
+      "response": {
+        "status": 206,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Content-Length": "31250112",
+          "Content-Range": "bytes 0-31250111/31250112",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"dcea084614248ffc77e9be9866d73ba9fa4efa0e115d495c90712ab1f7ee671a\"",
+          "Content-Disposition": "attachment; filename=\"2 - tops.flac\""
+        },
+        "binary": {
+          "bytes": 31250112,
+          "note": "bytes 0..31250111 of stem 2"
+        }
+      }
+    },
+    {
+      "description": "stem 3, bytes 0-28904336",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/3",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Range": "bytes=0-33554431"
+        }
+      },
+      "response": {
+        "status": 206,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Content-Length": "28904337",
+          "Content-Range": "bytes 0-28904336/28904337",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"0a808d396922cb1befc9b587d38170c50bc06fd74c2bfbf053020284ce472a21\"",
+          "Content-Disposition": "attachment; filename=\"3 - music.flac\""
+        },
+        "binary": {
+          "bytes": 28904337,
+          "note": "bytes 0..28904336 of stem 3"
+        }
+      }
+    },
+    {
+      "description": "stem 4, bytes 0-24118905",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/4",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Range": "bytes=0-33554431"
+        }
+      },
+      "response": {
+        "status": 206,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Content-Length": "24118906",
+          "Content-Range": "bytes 0-24118905/24118906",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"4c34dff4b000dbe5a9353e2a92592fddc1cd02a9357bda174ad1a9fd1e21685c\"",
+          "Content-Disposition": "attachment; filename=\"4 - vocals.flac\""
+        },
+        "binary": {
+          "bytes": 24118906,
+          "note": "bytes 0..24118905 of stem 4"
+        }
+      }
+    },
+    {
+      "description": "delete the job and everything of it",
+      "request": {
+        "method": "DELETE",
+        "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {}
+      }
+    }
+  ]
+}

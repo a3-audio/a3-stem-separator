@@ -1,0 +1,24 @@
+{
+  "description": "internal",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "internal",
+        "message": "internal server error",
+        "transient": true
+      }
+    }
+  }
+}

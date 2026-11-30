@@ -1,0 +1,34 @@
+{
+  "description": "failed: internal",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "status",
+    "json": {
+      "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "state": "failed",
+      "stage": "model 1/3 (scnet_xl_ihf)",
+      "progress": 0.0,
+      "queue_position": null,
+      "upload_offset": 75000000,
+      "audio_seconds": 664.0,
+      "model_set": "space4",
+      "result": null,
+      "error": {
+        "code": "internal",
+        "message": "internal error in the worker",
+        "transient": true
+      },
+      "expires_at": "2026-11-30T21:23:40Z"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "description": "offset_mismatch",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+      "Content-Type": "application/octet-stream",
+      "Content-Length": "7891136",
+      "Content-Range": "bytes 67108864-74999999/75000000"
+    },
+    "binary": {
+      "bytes": 7891136,
+      "note": "bytes 67108864..74999999 of the track file"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "Upload-Offset": "33554432"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "offset_mismatch",
+        "message": "the chunk must start at byte 33554432",
+        "transient": true
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "description": "unknown_job",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_3f86791842832beba569540aa118ac66",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "unknown_job",
+        "message": "no such job: it expired, was deleted, or the server restarted",
+        "transient": true
+      }
+    }
+  }
+}

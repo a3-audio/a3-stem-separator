@@ -1,0 +1,24 @@
+{
+  "description": "not_found",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/5",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "not_found",
+        "message": "no such resource",
+        "transient": false
+      }
+    }
+  }
+}

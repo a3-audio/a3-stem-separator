@@ -1,0 +1,68 @@
+{
+  "description": "finished",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "status",
+    "json": {
+      "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "state": "done",
+      "stage": "done",
+      "progress": 1.0,
+      "queue_position": null,
+      "upload_offset": 75000000,
+      "audio_seconds": 664.0,
+      "model_set": "space4",
+      "result": {
+        "stem_names": [
+          "low",
+          "tops",
+          "music",
+          "vocals"
+        ],
+        "files": [
+          {
+            "n": 1,
+            "name": "low",
+            "bytes": 40000000,
+            "sha256": "e77b4791cac0beed0c135d1ebdaf2883d3ce8dd1cd89a6356b00b64337aeee04"
+          },
+          {
+            "n": 2,
+            "name": "tops",
+            "bytes": 31250112,
+            "sha256": "dcea084614248ffc77e9be9866d73ba9fa4efa0e115d495c90712ab1f7ee671a"
+          },
+          {
+            "n": 3,
+            "name": "music",
+            "bytes": 28904337,
+            "sha256": "0a808d396922cb1befc9b587d38170c50bc06fd74c2bfbf053020284ce472a21"
+          },
+          {
+            "n": 4,
+            "name": "vocals",
+            "bytes": 24118906,
+            "sha256": "4c34dff4b000dbe5a9353e2a92592fddc1cd02a9357bda174ad1a9fd1e21685c"
+          }
+        ],
+        "sample_rate": 44100,
+        "gain": 0.8912509381337456,
+        "gpu_seconds": 571.3,
+        "gpu": "NVIDIA A10",
+        "residual_db": -112.4
+      },
+      "error": null,
+      "expires_at": "2026-11-30T21:23:40Z"
+    }
+  }
+}

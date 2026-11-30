@@ -1,0 +1,33 @@
+{
+  "description": "unknown_model_set",
+  "request": {
+    "method": "POST",
+    "path": "/v1/jobs",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510:space5"
+    },
+    "shape": "create_job_request",
+    "json": {
+      "model_set": "space5",
+      "bytes": 75000000,
+      "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
+      "format": "flac"
+    }
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "unknown_model_set",
+        "message": "unknown model set 'space5'",
+        "transient": false
+      }
+    }
+  }
+}

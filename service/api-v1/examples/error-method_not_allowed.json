@@ -1,0 +1,25 @@
+{
+  "description": "method_not_allowed",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/info",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 405,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "Allow": "GET"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "method_not_allowed",
+        "message": "PUT is not allowed here",
+        "transient": false
+      }
+    }
+  }
+}

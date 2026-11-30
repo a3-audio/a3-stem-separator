@@ -1,0 +1,24 @@
+{
+  "description": "unsupported_format",
+  "request": {
+    "method": "POST",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 415,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "unsupported_format",
+        "message": "MP3 is not supported: use FLAC, WAV or AIFF",
+        "transient": false
+      }
+    }
+  }
+}

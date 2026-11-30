@@ -1,0 +1,26 @@
+{
+  "description": "range_not_satisfiable",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/stems/1",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+      "Range": "bytes=40000000-"
+    }
+  },
+  "response": {
+    "status": 416,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Range": "bytes */40000000"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "range_not_satisfiable",
+        "message": "the range starts after the end of the file",
+        "transient": false
+      }
+    }
+  }
+}

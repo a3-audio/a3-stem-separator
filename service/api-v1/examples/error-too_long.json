@@ -1,0 +1,24 @@
+{
+  "description": "too_long",
+  "request": {
+    "method": "POST",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/start",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "error",
+    "json": {
+      "error": {
+        "code": "too_long",
+        "message": "the track is 1500.0 s long; the limit is 1200 s",
+        "transient": false
+      }
+    }
+  }
+}

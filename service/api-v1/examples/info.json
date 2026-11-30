@@ -1,0 +1,242 @@
+{
+  "description": "capabilities of a GPU server",
+  "request": {
+    "method": "GET",
+    "path": "/v1/info",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "info",
+    "json": {
+      "api": {
+        "major": 1,
+        "minor": 0
+      },
+      "image": {
+        "version": "03.4",
+        "revision": "v03.4-0-g0000000",
+        "msst_commit": "6fdad13686bb7e84d029ec66f9dbe76e65c93ebf"
+      },
+      "device": {
+        "kind": "cuda",
+        "name": "NVIDIA A10",
+        "memory_gb": 24
+      },
+      "model_sets": [
+        {
+          "name": "specialist",
+          "default": false,
+          "stems": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "checkpoint_runs": 2,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "scnet_xl_ihf",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            },
+            {
+              "name": "mel_roformer_kj_vocals",
+              "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+            }
+          ]
+        },
+        {
+          "name": "ensemble4",
+          "default": false,
+          "stems": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "checkpoint_runs": 2,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "scnet_masked_xl_ihf",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            },
+            {
+              "name": "bs_roformer_ep17",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            }
+          ]
+        },
+        {
+          "name": "space4",
+          "default": true,
+          "stems": [
+            "low",
+            "tops",
+            "music",
+            "vocals"
+          ],
+          "checkpoint_runs": 3,
+          "weights_ready": true,
+          "models": [
+            {
+              "name": "scnet_xl_ihf",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            },
+            {
+              "name": "mdx23c_drumsep_6stem",
+              "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+            },
+            {
+              "name": "mel_roformer_kj_vocals",
+              "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+            }
+          ]
+        },
+        {
+          "name": "sw4",
+          "default": false,
+          "stems": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "checkpoint_runs": 1,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "bs_roformer_sw",
+              "licence": "unclear: no licence from the author (jarredou); re-uploads state MIT or unknown — treat as unlicensed"
+            }
+          ]
+        },
+        {
+          "name": "space4polar",
+          "default": false,
+          "stems": [
+            "low",
+            "tops",
+            "music",
+            "vocals"
+          ],
+          "checkpoint_runs": 3,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "scnet_xl_ihf",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            },
+            {
+              "name": "mdx23c_drumsep_6stem",
+              "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+            },
+            {
+              "name": "bs_polarformer_vocals",
+              "licence": "no licence stated for the weights (MSST code: MIT); released by ZFTurbo in MSST v1.0.20"
+            }
+          ]
+        },
+        {
+          "name": "space4deux",
+          "default": false,
+          "stems": [
+            "low",
+            "tops",
+            "music",
+            "vocals"
+          ],
+          "checkpoint_runs": 3,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "scnet_xl_ihf",
+              "licence": "no licence stated for the weights (MSST code: MIT); trained on MUSDB18-HQ, whose licence is research/non-commercial"
+            },
+            {
+              "name": "mdx23c_drumsep_6stem",
+              "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+            },
+            {
+              "name": "mel_roformer_deux_vocals",
+              "licence": "cc-by-nc-4.0 on the Hugging Face model card (becruily/mel-band-roformer-deux)"
+            }
+          ]
+        },
+        {
+          "name": "space4sw",
+          "default": false,
+          "stems": [
+            "low",
+            "tops",
+            "music",
+            "vocals"
+          ],
+          "checkpoint_runs": 3,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "bs_roformer_sw",
+              "licence": "unclear: no licence from the author (jarredou); re-uploads state MIT or unknown — treat as unlicensed"
+            },
+            {
+              "name": "mdx23c_drumsep_6stem",
+              "licence": "cc-by-nc-sa-4.0 on the Hugging Face mirror (Sucial/MSST-WebUI); the original release by aufr33 and jarredou stated none and is offline"
+            },
+            {
+              "name": "mel_roformer_kj_vocals",
+              "licence": "MIT, as stated on the Hugging Face model card (KimberleyJSN/melbandroformer); community weights, training data not stated"
+            }
+          ]
+        },
+        {
+          "name": "htdemucs_ft",
+          "default": false,
+          "stems": [
+            "drums",
+            "bass",
+            "other",
+            "vocals"
+          ],
+          "checkpoint_runs": 4,
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "htdemucs_ft",
+              "licence": "Demucs repository: MIT; no separate licence stated for the weights"
+            }
+          ]
+        }
+      ],
+      "limits": {
+        "max_seconds": 1200.0,
+        "max_upload_bytes": 536870912,
+        "chunk_bytes": 33554432,
+        "formats": [
+          "flac",
+          "wav",
+          "aiff"
+        ],
+        "channels": [
+          1,
+          2
+        ],
+        "output_sample_rate": 44100,
+        "upload_idle_seconds": 600,
+        "job_timeout_seconds": 1800,
+        "result_ttl_seconds": 3600,
+        "max_queued_jobs": 8
+      },
+      "cost_hint": {
+        "gpu_seconds_per_audio_second_per_run": 0.3,
+        "measured": false
+      }
+    }
+  }
+}

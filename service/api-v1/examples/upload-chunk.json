@@ -1,0 +1,23 @@
+{
+  "description": "the first chunk",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+      "Content-Type": "application/octet-stream",
+      "Content-Length": "33554432",
+      "Content-Range": "bytes 0-33554431/75000000"
+    },
+    "binary": {
+      "bytes": 33554432,
+      "note": "bytes 0..33554431 of the track file"
+    }
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "Upload-Offset": "33554432"
+    }
+  }
+}

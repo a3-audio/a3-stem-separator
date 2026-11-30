@@ -1,0 +1,16 @@
+{
+  "description": "resume: how much arrived",
+  "request": {
+    "method": "HEAD",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb/upload",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "Upload-Offset": "33554432"
+    }
+  }
+}

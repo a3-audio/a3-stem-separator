@@ -1,0 +1,30 @@
+{
+  "description": "second model running",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_7283f147d60d7eff2ad40e9c7bc915fb",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "shape": "status",
+    "json": {
+      "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "state": "running",
+      "stage": "model 2/3 (mdx23c_drumsep_6stem)",
+      "progress": 0.33,
+      "queue_position": 0,
+      "upload_offset": 75000000,
+      "audio_seconds": 664.0,
+      "model_set": "space4",
+      "result": null,
+      "error": null,
+      "expires_at": null
+    }
+  }
+}
