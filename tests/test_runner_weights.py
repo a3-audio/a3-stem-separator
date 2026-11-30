@@ -62,6 +62,20 @@ class WeightsTest(unittest.TestCase):
                 runner.download_missing(self._spec())
         self.assertEqual(urlopen.call_args.kwargs.get("timeout"), runner.DOWNLOAD_TIMEOUT_SECONDS)
 
+    def test_the_environment_moves_the_weights_folder(self):
+        elsewhere = Path(self._tmp.name) / "volume"
+        with mock.patch.dict(runner.os.environ, {runner.WEIGHTS_DIR_ENV: str(elsewhere)}), \
+                mock.patch("builtins.print"):
+            self.assertEqual(runner.weights_dir(), elsewhere)
+            runner.download_missing(self._spec())
+        self.assertTrue((elsewhere / "model.ckpt").is_file())
+        self.assertFalse(self.weights_dir.exists())
+
+    def test_weights_files_lists_config_then_checkpoints(self):
+        self.assertEqual(runner.weights_files(self._spec()),
+                         [(self.config_url, self.weights_dir / "config.yaml"),
+                          (self.checkpoint_file.as_uri(), self.weights_dir / "model.ckpt")])
+
 
 if __name__ == "__main__":
     unittest.main()

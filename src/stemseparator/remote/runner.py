@@ -20,6 +20,8 @@ from stemseparator.remote.registry import MSST_DIR, WEIGHTS_DIR, Checkpoint, Mod
 _CHUNK_BYTES = 1 << 20
 # A stalled download would otherwise hold a billed GPU until the function timeout.
 DOWNLOAD_TIMEOUT_SECONDS = 60
+# The service image mounts its weights volume where the operator wants it; Modal keeps WEIGHTS_DIR.
+WEIGHTS_DIR_ENV = "A3SEP_WEIGHTS_DIR"
 
 
 def resample(audio: np.ndarray, from_rate: int, to_rate: int) -> np.ndarray:
@@ -32,8 +34,12 @@ def resample(audio: np.ndarray, from_rate: int, to_rate: int) -> np.ndarray:
     return resampled.astype(np.float32)
 
 
+def weights_dir() -> Path:
+    return Path(os.environ.get(WEIGHTS_DIR_ENV) or WEIGHTS_DIR)
+
+
 def _weights_path(url: str) -> Path:
-    return Path(WEIGHTS_DIR) / url.rsplit("/", 1)[-1]
+    return weights_dir() / url.rsplit("/", 1)[-1]
 
 
 def _download(url: str, target: Path, expected_sha256: str | None) -> None:
@@ -61,7 +67,7 @@ def _ensure_file(url: str, expected_sha256: str | None) -> bool:
     target = _weights_path(url)
     if target.exists():
         return False
-    Path(WEIGHTS_DIR).mkdir(parents=True, exist_ok=True)
+    weights_dir().mkdir(parents=True, exist_ok=True)
     _download(url, target, expected_sha256)
     return True
 
@@ -78,6 +84,11 @@ def _remote_files(spec: ModelSpec) -> list[tuple[str, str | None]]:
         # Configs are tiny and change with the checkpoint, so they are not hash-pinned.
         files.insert(0, (spec.config, None))
     return files
+
+
+def weights_files(spec: ModelSpec) -> list[tuple[str, Path]]:
+    """(url, local path) of every file the model needs, config first when it is remote."""
+    return [(url, _weights_path(url)) for url, _ in _remote_files(spec)]
 
 
 def download_missing(spec: ModelSpec) -> bool:
