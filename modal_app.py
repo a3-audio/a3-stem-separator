@@ -7,8 +7,7 @@ container imports this file, and the ping image carries neither numpy nor torch.
 """
 import modal
 
-from stemseparator.remote.registry import (
-    MODEL_SAMPLE_RATE, MODEL_SETS, MODELS, MSST_COMMIT, MSST_DIR, MSST_REPO, WEIGHTS_DIR)
+from stemseparator.remote.registry import MSST_COMMIT, MSST_DIR, MSST_REPO, WEIGHTS_DIR
 
 app = modal.App("stemseparator")
 weights = modal.Volume.from_name("stemseparator-weights", create_if_missing=True)
@@ -34,12 +33,6 @@ image = (
 ping_image = modal.Image.debian_slim(python_version="3.11").add_local_python_source("stemseparator")
 
 
-def _model_set(name: str):
-    if name not in MODEL_SETS:
-        raise ValueError(f"unknown model set '{name}' (known: {', '.join(MODEL_SETS)})")
-    return MODEL_SETS[name]
-
-
 def _commit_new_weights(downloaded: bool) -> None:
     if not downloaded:
         return
@@ -56,30 +49,15 @@ def _commit_new_weights(downloaded: bool) -> None:
 @app.function(image=image, gpu=["A10", "L4"], volumes={WEIGHTS_DIR: weights}, timeout=1800,
               max_containers=4, scaledown_window=60, memory=16384)
 def separate(upload: bytes, model_set: str) -> dict:
-    import time
+    from stemseparator import transport
+    from stemseparator.remote import separate_local
 
-    import numpy as np
-    import torch
-
-    from stemseparator import sumcheck, transport
-    from stemseparator.remote import assemble, runner
-
-    started = time.monotonic()
-    chosen = _model_set(model_set)
-    audio, sample_rate = transport.decode_upload(upload)
-    mix = runner.resample(audio.T, sample_rate, MODEL_SAMPLE_RATE)
-    del audio
-    downloaded = [runner.download_missing(MODELS[name]) for name in chosen.models]
-    _commit_new_weights(any(downloaded))
-    device = torch.device("cuda")
-    separated = assemble.separate_with_set(
-        chosen, mix, lambda name, audio: runner.run_model(MODELS[name], audio, device))
-    stems = np.ascontiguousarray(np.transpose(separated, (0, 2, 1)))
-    del separated
-    residual = sumcheck.residual_db(mix.T, stems)
-    return transport.encode_result(stems, time.monotonic() - started,
-                                   torch.cuda.get_device_name(), MODEL_SAMPLE_RATE, residual,
-                                   chosen.stem_names)
+    separation = separate_local.separate_local(upload, model_set,
+                                               separate_local.torch_device("cuda"),
+                                               on_downloaded=_commit_new_weights)
+    return transport.encode_result(separation.stems, separation.gpu_seconds, separation.gpu,
+                                   separation.sample_rate, separation.residual_db,
+                                   separation.stem_names)
 
 
 @app.function(image=ping_image)
