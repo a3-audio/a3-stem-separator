@@ -20,7 +20,7 @@ from stemseparator.remote.registry import DEFAULT_MODEL_SET, MODEL_SETS, MODELS
 from stemseparator.service import main
 from stemseparator.service.info import ImageInfo, build_info, image_from_environment
 from stemseparator.service.jobs import Limits
-from tests.service_support import Client, TempFolder, fill_weights, wait_until, wav_bytes
+from tests.service_support import Client, TempFolder, fill_weights, wait_until
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "PLACEHOLDER-a3sep-test-token"
@@ -240,8 +240,9 @@ class WarmTest(unittest.TestCase):
 class PackagingTest(unittest.TestCase):
     def test_console_scripts_and_no_new_dependencies(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-        self.assertEqual(project["scripts"]["a3sep-serve"], "stemseparator.service.main:serve_entry")
-        self.assertEqual(project["scripts"]["a3sep-warm"], "stemseparator.service.main:warm_entry")
+        scripts = project["scripts"]
+        self.assertEqual(scripts["a3sep-serve"], "stemseparator.service.main:serve_entry")
+        self.assertEqual(scripts["a3sep-warm"], "stemseparator.service.main:warm_entry")
         self.assertEqual(project["dependencies"],
                          ["numpy>=2.5", "soundfile>=0.14", "modal>=1.6", "mutagen>=1.48"])
 

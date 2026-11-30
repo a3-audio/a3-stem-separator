@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Shared pieces of the service tests: a clock, a separator that can be held, audio files, a server."""
+"""Shared pieces of the service tests: a clock, a separator that can be held, audio, a server."""
 import hashlib
 import http.client
 import io
@@ -231,7 +231,8 @@ class Harness:
 
     def __init__(self, test, separator=None, limits=None, token: str | None = TOKEN,
                  ready: bool = True, clock=None, worker: bool = True, free_bytes=None,
-                 decode=None, weights: tuple[str, ...] = ("space4",), data_root: Path | None = None):
+                 decode=None, weights: tuple[str, ...] = ("space4",),
+                 data_root: Path | None = None):
         from unittest import mock
 
         from stemseparator.local_separator import DeviceInfo

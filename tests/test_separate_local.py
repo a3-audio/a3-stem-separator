@@ -15,7 +15,7 @@ from stemseparator.remote.separate_local import (
     Device, WeightsDownloadFailed, model_stage, separate_audio)
 from tests import fakes
 
-# Every stem a model of the registry may be asked for; the fake returns fixed fractions of its input.
+# Every stem a registry model may be asked for; the fake returns fixed fractions of its input.
 _FRACTIONS = {"drums": 0.4, "bass": 0.3, "other": 0.2, "vocals": 0.1, "kick": 0.5}
 
 
@@ -134,7 +134,8 @@ class ModelStageTest(unittest.TestCase):
         self.assertEqual(model_stage("space4", "mel_roformer_kj_vocals"),
                          ("model 3/3 (mel_roformer_kj_vocals)", 0.67))
         # htdemucs_ft is one model with four checkpoints: one stage, progress 0.
-        self.assertEqual(model_stage("htdemucs_ft", "htdemucs_ft"), ("model 1/1 (htdemucs_ft)", 0.0))
+        self.assertEqual(model_stage("htdemucs_ft", "htdemucs_ft"),
+                         ("model 1/1 (htdemucs_ft)", 0.0))
 
 
 class ImportTest(unittest.TestCase):

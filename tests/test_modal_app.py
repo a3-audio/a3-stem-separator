@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""modal_app.separate delegates to separate_local; loaded against a stand-in for the modal module."""
+"""modal_app.separate delegates to separate_local; loaded against a stand-in for modal."""
 import importlib.util
 import sys
 import types

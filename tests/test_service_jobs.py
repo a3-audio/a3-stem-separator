@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The job store on its own: states, queue, idempotency, timeouts, files. No HTTP, no torch."""
 import io
-import os
 import re
 import stat
 import unittest
@@ -491,8 +490,8 @@ class FailureTest(StoreTestCase):
                 self.assertEqual(status["error"]["code"], "broken_output")
 
     def test_stems_out_of_range(self):
-        with mock.patch.object(jobs, "lower_to_avoid_clipping",
-                               side_effect=ValueError("stems still exceed full scale after lowering")):
+        refusal = ValueError("stems still exceed full scale after lowering")
+        with mock.patch.object(jobs, "lower_to_avoid_clipping", side_effect=refusal):
             status = self.failed()
         self.assertFailure(status, "stems_out_of_range",
                            "stems still exceed full scale after lowering", False, "writing stems")

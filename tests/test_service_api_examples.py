@@ -48,6 +48,11 @@ def load(name: str) -> dict:
     return json.loads((EXAMPLES / name).read_text(encoding="utf-8"))
 
 
+def content_range(header: str) -> tuple[int, int]:
+    first, last = re.fullmatch(r"bytes (\d+)-(\d+)/\d+", header).groups()
+    return int(first), int(last)
+
+
 def piece_of(range_header: str, size: int) -> tuple[int, int]:
     """(first, last) a single-range request gets from a file of `size` bytes (section 3.8)."""
     first, last = re.fullmatch(r"bytes=(\d+)-(\d+)", range_header).groups()
@@ -128,8 +133,7 @@ class ExampleTestCase(unittest.TestCase):
 
     def request_body(self, request, headers) -> bytes:
         if "Content-Range" in headers:
-            first, last = (int(n) for n in
-                           re.fullmatch(r"bytes (\d+)-(\d+)/\d+", headers["Content-Range"]).groups())
+            first, last = content_range(headers["Content-Range"])
             return upload_bytes()[first:last + 1]
         body = request["binary"]["note"].split("the 11 bytes ", 1)[1].split(" (", 1)[0].encode()
         assert len(body) == request["binary"]["bytes"], body
@@ -180,7 +184,8 @@ class TranscriptTest(ExampleTestCase):
             if request["path"] == "/v1/jobs" and index == 2:
                 self.binding.bind_job(expected["json"]["job"], json.loads(actual[2])["job"])
             if expected.get("json", {}).get("result"):
-                self.binding.bind_result(expected["json"]["result"], json.loads(actual[2])["result"])
+                self.binding.bind_result(expected["json"]["result"],
+                                         json.loads(actual[2])["result"])
             if "/stems/" in request["path"]:
                 self.check_piece(label, request, expected, actual, stems)
                 continue
@@ -207,8 +212,7 @@ class TranscriptTest(ExampleTestCase):
     def broken_chunk(self, request):
         """Headers and half the chunk, then the connection drops: the chunk must not count."""
         headers = {name: self.binding.text(value) for name, value in request["headers"].items()}
-        first, last = (int(n) for n in
-                       re.fullmatch(r"bytes (\d+)-(\d+)/\d+", headers["Content-Range"]).groups())
+        first, last = content_range(headers["Content-Range"])
         lines = [f"PUT {self.binding.text(request['path'])} HTTP/1.1", "Host: 127.0.0.1"]
         lines += [f"{name}: {value}" for name, value in headers.items()]
         head = ("\r\n".join(lines) + "\r\n\r\n").encode()
@@ -217,7 +221,7 @@ class TranscriptTest(ExampleTestCase):
             sock.sendall(head + half)
 
     def check_piece(self, label, request, expected, actual, stems):
-        status, headers, body = actual
+        _, headers, body = actual
         n = int(request["path"].rsplit("/", 1)[1])
         fixture_size, real_size = self.binding.stems[n]
         # The helper reads the fixture as the server must: it reproduces the fixture's own headers.
@@ -442,7 +446,8 @@ class ErrorExamplesTest(ExampleTestCase):
         harness = self.server(separator=HeldSeparator(stems=noise_stems(4410)))
         job = harness.started(upload_bytes())
         harness.wait_idle()
-        size = json.loads(harness.request("GET", f"/v1/jobs/{job}")[2])["result"]["files"][0]["bytes"]
+        status = json.loads(harness.request("GET", f"/v1/jobs/{job}")[2])
+        size = status["result"]["files"][0]["bytes"]
         self.binding.sizes[40_000_000] = size
         self.run_example("error-range_not_satisfiable.json", **{FIXTURE_JOB: job})
 
