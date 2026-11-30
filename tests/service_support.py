@@ -208,3 +208,122 @@ class Client:
         finally:
             connection.close()
 
+
+
+TOKEN = "PLACEHOLDER-TOKEN-NOT-A-SECRET"
+
+
+def fill_weights(folder: Path, model_sets: tuple[str, ...]) -> None:
+    """Empty files where the weights of these sets would be; enough for weights_ready."""
+    from stemseparator.remote import runner
+    from stemseparator.remote.registry import MODELS
+    from unittest import mock
+    with mock.patch.dict(runner.os.environ, {runner.WEIGHTS_DIR_ENV: str(folder)}):
+        for name in model_sets:
+            for model in MODEL_SETS[name].models:
+                for _, path in runner.weights_files(MODELS[model]):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+
+
+class Harness:
+    """A real server on 127.0.0.1 with an injected separator, clock and device."""
+
+    def __init__(self, test, separator=None, limits=None, token: str | None = TOKEN,
+                 ready: bool = True, clock=None, worker: bool = True, free_bytes=None,
+                 decode=None, weights: tuple[str, ...] = ("space4",), data_root: Path | None = None):
+        from unittest import mock
+
+        from stemseparator.local_separator import DeviceInfo
+        from stemseparator.remote import runner
+        from stemseparator.service.http import ServiceApp, make_server
+        from stemseparator.service.info import ImageInfo, build_info
+        from stemseparator.service.jobs import JobStore, Limits
+
+        self.folder = TempFolder()
+        test.addCleanup(self.folder.remove)
+        weights_dir = self.folder.path / "weights"
+        weights_dir.mkdir()
+        fill_weights(weights_dir, weights)
+        patcher = mock.patch.dict(runner.os.environ, {runner.WEIGHTS_DIR_ENV: str(weights_dir)})
+        patcher.start()
+        test.addCleanup(patcher.stop)
+        self.limits = limits or Limits()
+        self.clock = clock or FakeClock()
+        self.separator = separator or HeldSeparator()
+        self.data_root = data_root or self.folder.path / "data"
+        options = {"decode": decode} if decode else {}
+        self.store = JobStore(self.data_root, self.separator, self.limits, clock=self.clock,
+                              free_bytes=free_bytes or (lambda: 1 << 40), **options)
+        if ready:
+            self.store.mark_ready()
+        if worker:
+            self.store.start_worker()
+        device = DeviceInfo("cuda", "NVIDIA A10", 24)
+        image = ImageInfo("03.4", "v03.4-0-g0000000")
+        self.app = ServiceApp(self.store, lambda: build_info(self.limits, image, device), token,
+                              self.limits)
+        self.server = make_server(self.app, "127.0.0.1", 0)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.05,),
+                                       daemon=True)
+        self.thread.start()
+        self.client = Client(self.port, token)
+        self._stopped = False
+        test.addCleanup(self.stop)
+
+    def stop(self) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        self.server.shutdown()
+        self.server.server_close()
+        self.store.close()
+
+    def request(self, method, path, headers=None, body=None, auth=True):
+        return self.client.request(method, path, headers, body, auth)
+
+    def raw(self, data: bytes, read_reply: bool = True) -> bytes:
+        """Bytes straight onto a socket; the reply as far as it came before the server closed."""
+        import socket
+        with socket.create_connection(("127.0.0.1", self.port), timeout=WAIT_SECONDS) as sock:
+            sock.sendall(data)
+            if not read_reply:
+                return b""
+            sock.shutdown(socket.SHUT_WR)
+            chunks = []
+            while chunk := sock.recv(65536):
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+    def create(self, data: bytes, model_set: str = "space4", fmt: str = "flac") -> str:
+        import json
+        digest = sha256(data)
+        status, _, body = self.request(
+            "POST", "/v1/jobs",
+            {"Content-Type": "application/json", "Idempotency-Key": f"{digest}:{model_set}"},
+            json.dumps({"model_set": model_set, "bytes": len(data), "sha256": digest,
+                        "format": fmt}).encode())
+        assert status == 201, (status, body)
+        return json.loads(body)["job"]
+
+    def upload(self, job: str, data: bytes, until: int | None = None) -> None:
+        chunk = self.limits.chunk_bytes
+        until = len(data) if until is None else until
+        for first in range(0, until, chunk):
+            piece = data[first:min(first + chunk, until)]
+            status, headers, body = self.request(
+                "PUT", f"/v1/jobs/{job}/upload",
+                {"Content-Type": "application/octet-stream",
+                 "Content-Range": f"bytes {first}-{first + len(piece) - 1}/{len(data)}"}, piece)
+            assert status == 204, (status, body)
+
+    def started(self, data: bytes, model_set: str = "space4", fmt: str = "flac") -> str:
+        job = self.create(data, model_set, fmt)
+        self.upload(job, data)
+        status, _, body = self.request("POST", f"/v1/jobs/{job}/start")
+        assert status == 202, (status, body)
+        return job
+
+    def wait_idle(self) -> None:
+        wait_until(lambda: self.store.idle())
