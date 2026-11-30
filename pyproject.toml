@@ -17,6 +17,8 @@ dependencies = [
 
 [project.scripts]
 stemseparator = "stemseparator.cli:main_entry"
+a3sep-serve = "stemseparator.service.main:serve_entry"
+a3sep-warm = "stemseparator.service.main:warm_entry"
 
 [tool.setuptools.packages.find]
 where = ["src"]
