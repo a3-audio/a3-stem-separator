@@ -203,7 +203,8 @@ def _warm_parser() -> argparse.ArgumentParser:
                         help=f"a model set (repeatable; default {DEFAULT_MODEL_SET})")
     parser.add_argument("--all", action="store_true", help="every model set of the registry")
     parser.add_argument("--dry-run", action="store_true", help="list what would be fetched")
-    parser.add_argument("--weights-dir", help=f"env {runner.WEIGHTS_DIR_ENV}, default {WEIGHTS_DIR}")
+    parser.add_argument("--weights-dir",
+                        help=f"env {runner.WEIGHTS_DIR_ENV}, default {WEIGHTS_DIR}")
     return parser
 
 
@@ -225,7 +226,8 @@ def _list_files(models: list[str], out: TextIO) -> None:
 
 
 def warm_main(argv: list[str], environ: Mapping[str, str],
-              download: Callable = runner.download_missing, out: TextIO = sys.stdout) -> int:
+              download: Callable = runner.download_missing, out: TextIO | None = None) -> int:
+    out = out or sys.stdout
     args = _warm_parser().parse_args(argv)
     try:
         sets = list(MODEL_SETS) if args.all else (args.sets or [DEFAULT_MODEL_SET])
