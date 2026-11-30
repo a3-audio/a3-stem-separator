@@ -65,7 +65,7 @@ def _validated_shape(result: dict) -> tuple[int, ...]:
     return tuple(shape)
 
 
-def _reject_non_finite(stems: np.ndarray) -> None:
+def reject_non_finite(stems: np.ndarray) -> None:
     # NaN passes np.clip and would be written as full scale. Any NaN or infinity makes the
     # sum non-finite, and the sum needs no array the size of the stems.
     if np.isfinite(np.sum(stems, dtype=np.float64)):
@@ -74,12 +74,16 @@ def _reject_non_finite(stems: np.ndarray) -> None:
                          transient=False)
 
 
+def is_stem_name(name) -> bool:
+    return isinstance(name, str) and bool(_STEM_NAME.match(name))
+
+
 def _validated_stem_names(result: dict) -> tuple[str, ...]:
     # A deploy from before named sets sends none; its sets were all drums/bass/other/vocals.
     names = result.get("stem_names", list(STEM_NAMES))
     if not isinstance(names, (list, tuple)) or len(names) != _STEM_COUNT:
         raise _malformed(f"stem_names is not a list of {_STEM_COUNT} names")
-    if not all(isinstance(name, str) and _STEM_NAME.match(name) for name in names):
+    if not all(is_stem_name(name) for name in names):
         raise _malformed("stem_names holds a name that cannot be part of a file name")
     if len(set(names)) != len(names):
         raise _malformed("stem_names repeats a name")
@@ -105,5 +109,5 @@ def decode_result(result: dict) -> Separation:
     # A view, not a copy: a 20-minute track is 1.7 GB. Nothing downstream writes into it.
     stem_names = _validated_stem_names(result)
     stems = np.frombuffer(data, dtype="<f4").reshape(shape)
-    _reject_non_finite(stems)
+    reject_non_finite(stems)
     return Separation(stems, gpu_seconds, gpu, sample_rate, residual_db, stem_names)

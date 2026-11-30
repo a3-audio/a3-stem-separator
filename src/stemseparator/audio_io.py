@@ -89,7 +89,8 @@ def _check_header(info) -> None:
         raise UndecodableError("no audio")
 
 
-def _decode(path: Path) -> tuple[np.ndarray, int]:
+def decode_audio(path: Path) -> tuple[np.ndarray, int]:
+    """float32 (frames, 2): mono is duplicated to two channels."""
     try:
         audio, rate = sf.read(path, always_2d=True, dtype="float32")
     except (sf.LibsndfileError, RuntimeError) as error:
@@ -150,12 +151,18 @@ def read_tags(path: Path) -> Tags:
     )
 
 
-def read_seconds(path: Path) -> float:
-    """Length from the header alone, with the same refusals as read_track."""
+def read_info(path: Path):
+    """The header (soundfile's info) alone, with the same refusals as read_track."""
     path = Path(path)
     _check_suffix(path)
     info = _read_header(path)
     _check_header(info)
+    return info
+
+
+def read_seconds(path: Path) -> float:
+    """Length from the header alone, with the same refusals as read_track."""
+    info = read_info(path)
     return info.frames / info.samplerate
 
 
@@ -163,7 +170,7 @@ def read_track(path: Path) -> Track:
     path = Path(path)
     _check_suffix(path)
     _check_header(_read_header(path))
-    audio, rate = _decode(path)
+    audio, rate = decode_audio(path)
     return Track(path=path, audio=audio, sample_rate=rate, tags=read_tags(path))
 
 
