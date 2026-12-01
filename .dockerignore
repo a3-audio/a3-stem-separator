@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: CC0-1.0
+#
+# Build context of service/Containerfile (podman and docker both read this file): only what the
+# image copies, so no .venv, .git or local weights can end up in it.
+*
+!pyproject.toml
+!README.md
+!src/
+!service/requirements.lock
+!service/healthcheck.py
+**/__pycache__
+**/*.pyc

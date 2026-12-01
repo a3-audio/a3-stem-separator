@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The A³ stem separation service: a3sep-serve (HTTP API v1, service/api-v1.md) with MSST and
+# PyTorch. Build from the repository root with service/build.sh. No model weights inside: their
+# licences do not allow redistribution, so the server fetches them into /weights itself.
+#
+# Base: python slim, not an nvidia/cuda image. The torch 2.11.0 wheels carry the CUDA 13.0
+# runtime as pip packages (nvidia-*, cuda-toolkit in the lock); a CUDA base would add a second
+# copy. The host's driver comes in through the NVIDIA container toolkit (--gpus all).
+
+# Default equals service/base-image.ref (tests/test_image_static.py keeps them equal).
+ARG BASE_IMAGE=docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+FROM ${BASE_IMAGE} AS builder
+# build-essential: demucs needs diffq, which may come as an sdist with a Cython extension.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential git \
+    && rm -rf /var/lib/apt/lists/*
+ENV PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_ROOT_USER_ACTION=ignore
+RUN python -m venv /opt/a3sep
+COPY service/requirements.lock /tmp/requirements.lock
+# --no-deps: the lock is the whole set; nothing outside it may slip in.
+RUN /opt/a3sep/bin/pip install --require-hashes --no-deps -r /tmp/requirements.lock
+COPY pyproject.toml README.md /src/
+COPY src /src/src
+RUN /opt/a3sep/bin/pip install --no-deps --no-build-isolation /src
+
+# Equals registry.MSST_REPO / MSST_COMMIT (checked by tests/test_image_static.py).
+ARG MSST_REPO=https://github.com/ZFTurbo/Music-Source-Separation-Training
+ARG MSST_COMMIT=6fdad13686bb7e84d029ec66f9dbe76e65c93ebf
+RUN git init -q /msst \
+    && git -C /msst fetch -q --depth 1 "$MSST_REPO" "$MSST_COMMIT" \
+    && git -C /msst checkout -q FETCH_HEAD \
+    && rm -rf /msst/.git
+
+FROM ${BASE_IMAGE}
+RUN groupadd --system --gid 10001 a3sep \
+    && useradd --system --uid 10001 --gid a3sep --home-dir /home/a3sep --create-home \
+       --shell /usr/sbin/nologin a3sep \
+    && mkdir -p /weights /data \
+    && chown a3sep:a3sep /weights /data
+COPY --from=builder /opt/a3sep /opt/a3sep
+COPY --from=builder /msst /msst
+COPY service/healthcheck.py /usr/local/bin/a3sep-healthcheck
+
+# NVIDIA_*: hosts that inject the driver by environment (legacy runtime, GPU clouds) need them;
+# nvidia/cuda images set the same. NUMBA_CACHE_DIR: librosa's numba wants a writable cache.
+ENV PATH=/opt/a3sep/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/a3sep \
+    NUMBA_CACHE_DIR=/tmp/numba-cache \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    A3SEP_WEIGHTS_DIR=/weights \
+    A3SEP_DATA_DIR=/data \
+    A3SEP_PORT=8000
+
+# Named volumes take the ownership above, so the non-root user can write both.
+VOLUME ["/weights", "/data"]
+EXPOSE 8000
+USER 10001:10001
+
+# /v1/info, not /v1/health: it proves the token the container got is the one it answers to.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
+    CMD ["python", "/usr/local/bin/a3sep-healthcheck"]
+
+# Python is PID 1 and handles SIGTERM itself (service/main.py); it starts no child processes,
+# so no init is needed to reap them.
+ENTRYPOINT ["a3sep-serve"]
+
+# Last, so a new version only rebuilds this metadata layer.
+ARG VERSION=unknown
+ARG REVISION=unknown
+ENV A3SEP_IMAGE_VERSION=${VERSION} \
+    A3SEP_IMAGE_REVISION=${REVISION}
+LABEL org.opencontainers.image.title="a3-stem-separator" \
+      org.opencontainers.image.description="A³ stem separation service (HTTP API v1); model weights are fetched at first start, not included" \
+      org.opencontainers.image.source="https://github.com/a3-audio/a3-stem-separator" \
+      org.opencontainers.image.url="https://github.com/a3-audio/a3-stem-separator" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"

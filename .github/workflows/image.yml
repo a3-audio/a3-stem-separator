@@ -1,0 +1,131 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The separation service image on ghcr.io/a3-audio/a3-stem-separator (public). A v* tag builds,
+# smoke-tests on CPU and publishes VERSION (the tag without its v) and VERSION-<sha7>; `latest`
+# moves only when the tag is the newest v* tag. Run by hand on a branch, it builds and
+# smoke-tests without publishing; on a tag, it publishes that tag again.
+#
+# The smoke test is a step before the push, not a job after it: a broken image is never
+# published, and the 6+ GB image need not travel between jobs. No secret beyond GITHUB_TOKEN.
+name: Image
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/a3-audio/a3-stem-separator
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4  # TODO(pin sha): the version a3-system's workflows use
+        with:
+          # Every tag, to tell whether this one is the newest.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pins are complete
+        run: service/build.sh --check --strict
+
+      - name: Version and tags
+        id: meta
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+              version=${GITHUB_REF_NAME#v}
+              publish=true
+          else
+              version="dev-${GITHUB_SHA::12}"
+              publish=false
+          fi
+          if [[ ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+              echo "::error::$version is not a usable image tag"
+              exit 1
+          fi
+          tags="$IMAGE:$version"
+          if [ "$publish" = true ]; then
+              tags+=$'\n'"$IMAGE:$version-${GITHUB_SHA::7}"
+              newest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+              if [ "$newest" = "$GITHUB_REF_NAME" ]; then
+                  tags+=$'\n'"$IMAGE:latest"
+              fi
+          fi
+          {
+              echo "version=$version"
+              echo "publish=$publish"
+              echo "base=$(tr -d '[:space:]' < service/base-image.ref)"
+              echo "tags<<EOF"
+              echo "$tags"
+              echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "$tags"
+
+      - name: Free runner disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force
+          df -h /
+
+      - name: Build
+        uses: docker/build-push-action@v6  # TODO(pin sha)
+        with:
+          context: .
+          file: service/Containerfile
+          platforms: linux/amd64
+          build-args: |
+            BASE_IMAGE=${{ steps.meta.outputs.base }}
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+
+      - name: CPU smoke test
+        env:
+          A3SEP_ENGINE: docker
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          service/smoke.sh "$IMAGE:$VERSION" "$VERSION"
+          docker image ls "$IMAGE"
+
+      - name: Log in to ghcr.io
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+
+      - name: Publish
+        if: steps.meta.outputs.publish == 'true'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while read -r tag; do
+              docker push "$tag"
+          done <<< "$TAGS"
+
+      - name: Log out
+        if: always() && steps.meta.outputs.publish == 'true'
+        run: docker logout ghcr.io
