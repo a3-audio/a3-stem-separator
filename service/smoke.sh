@@ -42,8 +42,12 @@ label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontai
 [ "$label" = "$version" ] || fail "version label $label, expected $version"
 echo "ok  label version $label"
 
+# Extra run options only for engines whose storage cannot keep file ownership (rootless podman
+# on an NTFS/fuseblk graphroot shows every image file as root); CI leaves it empty, so the
+# image's own volume ownership is what gets tested there.
+read -ra extra <<<"${A3SEP_SMOKE_RUN_ARGS:-}"
 "$engine" run -d --name "$name" -e A3SEP_TOKEN="$token" -e A3SEP_DEVICE=cpu \
-    -p "127.0.0.1:$port:8000" "$image" >/dev/null
+    -p "127.0.0.1:$port:8000" "${extra[@]}" "$image" >/dev/null
 
 A3SEP_TOKEN="$token" python3 "$SERVICE_DIR/smoke_client.py" 127.0.0.1 "$port" "$version" cpu
 
