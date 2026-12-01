@@ -7,7 +7,7 @@ customer's Tunes machine needs none):
 
     pip install modal && modal setup
     modal secret create a3-separator A3SEP_TOKEN=$(openssl rand -hex 32)   # note the token: Tunes needs it
-    A3SEP_IMAGE=ghcr.io/a3-audio/a3-stem-separator:03.4 modal deploy service/modal_serve.py
+    A3SEP_IMAGE=ghcr.io/a3-audio/a3-stem-separator:03.5 modal deploy service/modal_serve.py
 
 The image must be public (or Modal needs a registry secret) and named by its version, never `latest`.
 Then, once, fetch the weights into the volume:

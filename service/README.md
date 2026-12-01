@@ -25,7 +25,7 @@ verified), the NVIDIA container toolkit, docker or podman, 16 GB RAM and about 2
 redistribute them, so the server downloads them from their original hosts into `/weights`.
 
 ```
-VERSION=03.4                                  # the image version you run; never `latest` in a recipe
+VERSION=03.5                                  # the image version you run; never `latest` in a recipe
 TOKEN=$(openssl rand -hex 32); echo "$TOKEN"  # paste into Tunes: Settings, SEPARATION
 docker volume create a3sep-weights
 docker run -d --name a3sep --restart unless-stopped --gpus all \
@@ -69,8 +69,8 @@ Settings by environment: `A3SEP_TOKEN` (required), `A3SEP_DEVICE` (`auto`, `cuda
 
 ```
 service/build.sh --check            # lint: no container engine needed
-service/build.sh 03.4               # build ghcr.io/a3-audio/a3-stem-separator:03.4
-service/smoke.sh ghcr.io/a3-audio/a3-stem-separator:03.4 03.4
+service/build.sh 03.5               # build ghcr.io/a3-audio/a3-stem-separator:03.5
+service/smoke.sh ghcr.io/a3-audio/a3-stem-separator:03.5 03.5
 ```
 
 podman stages layers in `$TMPDIR` (default `/var/tmp`): point it at a disk with 15 GB free.
