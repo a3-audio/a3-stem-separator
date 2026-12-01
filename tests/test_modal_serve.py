@@ -49,8 +49,17 @@ class ModalServeTest(unittest.TestCase):
 
     def test_the_image_is_the_published_one_named_by_the_caller_never_latest(self):
         self.assertIn("modal.Image.from_registry", self.text)
-        self.assertIn('os.environ["A3SEP_IMAGE"]', self.text)
+        self.assertIn('os.environ.get("A3SEP_IMAGE"', self.text)
         self.assertNotIn(":latest", self.text)
+
+    def test_the_container_that_imports_this_file_again_finds_the_image_name(self):
+        """Modal imports the file inside the container, where the caller's environment is not:
+        the first deploy (2026-12-01) built, then every start failed with KeyError: 'A3SEP_IMAGE'."""
+        self.assertIn('.env({"A3SEP_IMAGE": IMAGE_REF})', self.text)
+
+    def test_a_missing_image_name_is_refused_on_the_callers_machine_with_the_command_to_use(self):
+        self.assertIn("modal.is_local()", self.text)
+        self.assertRegex(self.text, r"raise SystemExit\([^)]*A3SEP_IMAGE=ghcr\.io/a3-audio/a3-stem-separator:")
 
     def test_the_image_entrypoint_is_cleared_so_modal_can_run_its_own_command(self):
         self.assertIn(".entrypoint([])", self.text)

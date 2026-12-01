@@ -10,9 +10,9 @@ customer's Tunes machine needs none):
     A3SEP_IMAGE=ghcr.io/a3-audio/a3-stem-separator:03.5 modal deploy service/modal_serve.py
 
 The image must be public (or Modal needs a registry secret) and named by its version, never `latest`.
-Then, once, fetch the weights into the volume:
+Then, once, fetch the weights into the volume (the image name is needed here too):
 
-    modal run service/modal_serve.py::warm --model-set space4
+    A3SEP_IMAGE=ghcr.io/a3-audio/a3-stem-separator:03.5 modal run service/modal_serve.py::warm --model-set space4
 
 Tunes: the server address is printed by `modal deploy` (https://<workspace>--a3-stem-separator-serve.modal.run).
 
@@ -26,7 +26,13 @@ import modal
 
 app = modal.App("a3-stem-separator")
 weights = modal.Volume.from_name("a3-stem-separator-weights", create_if_missing=True)
-image = modal.Image.from_registry(os.environ["A3SEP_IMAGE"]).entrypoint([])
+# Modal imports this file again inside the container, where the caller's environment is not: the name
+# travels in the image's own environment, so the second import finds it.
+IMAGE_REF = os.environ.get("A3SEP_IMAGE", "")
+if modal.is_local() and not IMAGE_REF:
+    raise SystemExit("A3SEP_IMAGE is not set. Name the image by its version, e.g.\n"
+                     "  A3SEP_IMAGE=ghcr.io/a3-audio/a3-stem-separator:03.5 modal deploy service/modal_serve.py")
+image = modal.Image.from_registry(IMAGE_REF).entrypoint([]).env({"A3SEP_IMAGE": IMAGE_REF})
 secret = modal.Secret.from_name("a3-separator")  # holds A3SEP_TOKEN, never the token itself here
 
 
