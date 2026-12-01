@@ -1,21 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
 """service/pins.py: is the image's lock fully hashed, and does the base name a digest?"""
-import importlib.util
 import io
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from tests.image_support import load_service_module
+
 DIGEST = "sha256:" + "ab" * 32
-
-
-def load_service_module(name: str):
-    spec = importlib.util.spec_from_file_location(f"service_{name}", ROOT / "service" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 pins = load_service_module("pins")
