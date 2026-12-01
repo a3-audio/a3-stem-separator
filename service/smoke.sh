@@ -10,6 +10,7 @@
 # lets service/smoke_client.py walk the API without starting a separation, runs
 # `a3sep-warm --dry-run`, and waits for the HEALTHCHECK. Needs python3 on the host.
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
 # shellcheck source=engine.sh
 source "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 

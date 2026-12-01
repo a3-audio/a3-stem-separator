@@ -111,6 +111,7 @@ class ShellcheckTest(unittest.TestCase):
             for number, line in enumerate(lines):
                 if line.startswith("source ") and "engine.sh" in line:
                     self.assertEqual("# shellcheck source=engine.sh", lines[number - 1], script.name)
+                    self.assertEqual("# shellcheck source-path=SCRIPTDIR", lines[number - 2], script.name)
 
 
 class RuntimeTest(unittest.TestCase):
