@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The image recipe's checks (shellcheck, pins, static tests) on every push to main and every pull
+# request, in seconds and without an image. image.yml runs the same check, but only on a release tag,
+# which is too late to learn that a script does not pass shellcheck.
+name: Lint
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4  # TODO(pin sha): the version a3-system's workflows use
+        with:
+          persist-credentials: false
+
+      # build.sh skips shellcheck when it is missing; fail here instead of passing without it.
+      - name: shellcheck is installed
+        run: shellcheck --version
+
+      - name: Pins are complete and the scripts pass
+        run: service/build.sh --check --strict
