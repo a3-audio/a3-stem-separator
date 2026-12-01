@@ -6,6 +6,7 @@
 # writes tag@digest back. Needs only curl and python3, no container engine. Run it when the base
 # should move (security updates), then rebuild and commit the new ref.
 set -euo pipefail
+# shellcheck source=engine.sh
 source "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 
 ref=$(base_ref)

@@ -13,6 +13,7 @@
 # PYTHON for --check (default python3). Big builds: point TMPDIR at a disk with room, podman
 # stages layers there.
 set -euo pipefail
+# shellcheck source=engine.sh
 source "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 
 PYTHON=${PYTHON:-python3}

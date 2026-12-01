@@ -97,6 +97,22 @@ class ContentsTest(unittest.TestCase):
         self.assertNotRegex(runs, r"pip install (?!--require-hashes|--no-deps --no-build-isolation)")
 
 
+class ShellcheckTest(unittest.TestCase):
+    """CI runs `shellcheck -x` over service/*.sh (build.sh --check --strict); a developer machine
+    without shellcheck never sees it. These cases hold what its first CI failure asked for."""
+    def test_the_sourced_file_names_its_shell_and_the_variables_its_users_read(self):
+        lines = (SERVICE / "engine.sh").read_text().splitlines()
+        self.assertIn("# shellcheck shell=bash", lines)
+        self.assertIn("# shellcheck disable=SC2034", lines)
+
+    def test_every_script_that_sources_the_engine_file_says_where_it_is(self):
+        for script in sorted(SERVICE.glob("*.sh")):
+            lines = script.read_text().splitlines()
+            for number, line in enumerate(lines):
+                if line.startswith("source ") and "engine.sh" in line:
+                    self.assertEqual("# shellcheck source=engine.sh", lines[number - 1], script.name)
+
+
 class RuntimeTest(unittest.TestCase):
     def test_runs_as_a_non_root_user(self):
         users = final("USER")

@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Sourced by build.sh, smoke.sh and lock.sh: which container engine, and where the pins live.
+# shellcheck shell=bash
+# REPO_DIR and IMAGE_NAME are read by the scripts that source this file.
+# shellcheck disable=SC2034
 
 SERVICE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_DIR=$(dirname "$SERVICE_DIR")

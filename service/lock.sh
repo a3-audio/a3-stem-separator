@@ -7,6 +7,7 @@
 # to be installed on the host. Needs network. Commit the new lock together with any change to
 # requirements.in; tests/test_image_lock.py checks the two agree.
 set -euo pipefail
+# shellcheck source=engine.sh
 source "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 
 UV_VERSION=${UV_VERSION:-0.13.10}
