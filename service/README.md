@@ -74,6 +74,9 @@ service/smoke.sh ghcr.io/a3-audio/a3-stem-separator:03.4 03.4
 ```
 
 podman stages layers in `$TMPDIR` (default `/var/tmp`): point it at a disk with 15 GB free.
+If podman's storage sits on a file system that cannot keep file ownership (NTFS/fuseblk), every
+file in the image looks root-owned and the server cannot write `/data`; smoke-test such a
+machine with `A3SEP_SMOKE_RUN_ARGS="--tmpfs /data:rw,mode=1777 --tmpfs /weights:rw,mode=1777"`.
 A `v*` tag publishes the image through `.github/workflows/image.yml`.
 
 To change a package, edit `requirements.in` (and `modal_app.py`'s list the same way: a test
