@@ -35,6 +35,15 @@ class ManifestTest(unittest.TestCase):
                 if checkpoint.sha256 is not None:
                     self.assertRegex(checkpoint.sha256, r"^[0-9a-f]{64}$", name)
 
+    def test_the_configs_measured_on_the_first_modal_warm_are_pinned(self):
+        measured = {
+            "scnet_xl_ihf": "54ddcb8aeeae85c8d0e148741e7d87b0fbd38bd21cffa5d59ba124fe1e672f40",
+            "mdx23c_drumsep_6stem": "1f019da093523d34b95912add62c5ab5467d5640c3361c0cbf7a3dcab2bdd4ab",
+            "mel_roformer_kj_vocals": "f63f38eb1e6e40a7db0dade714a5ae257555dd8748f4e774eae8679275a81926",
+        }
+        for name, digest in measured.items():
+            self.assertEqual(MODELS[name].config_sha256, digest, name)
+
     def test_checkpoint_file_names_do_not_collide_in_the_weights_volume(self):
         names = [url.rsplit("/", 1)[-1] for spec in MODELS.values() for url in _urls(spec)]
         self.assertEqual(len(names), len(set(names)))

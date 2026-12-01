@@ -77,5 +77,13 @@ class WeightsTest(unittest.TestCase):
                           (self.checkpoint_file.as_uri(), self.weights_dir / "model.ckpt")])
 
 
+    def test_a_pinned_config_is_checked_against_its_hash(self):
+        spec = ModelSpec("bs_roformer", self.config_url,
+                         (Checkpoint(self.checkpoint_file.as_uri(), None),),
+                         "test", "test", config_sha256="0" * 64)
+        with self.assertRaisesRegex(RuntimeError, "sha256 mismatch"):
+            runner.download_missing(spec)
+
+
 if __name__ == "__main__":
     unittest.main()

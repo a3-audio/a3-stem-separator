@@ -81,8 +81,7 @@ def config_path(spec: ModelSpec) -> Path:
 def _remote_files(spec: ModelSpec) -> list[tuple[str, str | None]]:
     files = [(checkpoint.url, checkpoint.sha256) for checkpoint in spec.checkpoints]
     if "://" in spec.config:
-        # Configs are tiny and change with the checkpoint, so they are not hash-pinned.
-        files.insert(0, (spec.config, None))
+        files.insert(0, (spec.config, spec.config_sha256))
     return files
 
 

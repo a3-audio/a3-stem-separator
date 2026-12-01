@@ -56,6 +56,8 @@ class ModelSpec:
     checkpoints: tuple[Checkpoint, ...]
     licence: str  # as published next to the weights
     reported: str  # published per-stem numbers and where they come from
+    # Digest of the remote config; None where it was not measured yet (the runner logs it then).
+    config_sha256: str | None = None
 
 
 MODELS: dict[str, ModelSpec] = {
@@ -68,6 +70,7 @@ MODELS: dict[str, ModelSpec] = {
         licence=_MSST_WEIGHTS_LICENCE,
         reported=("SCNet XL IHF, MSST pretrained_models.md + release v1.0.15: Multisong bass 11.94, "
                   "drums 11.58, vocals 9.69, other 6.49 (avg 9.93); MUSDB avg 10.09"),
+        config_sha256="54ddcb8aeeae85c8d0e148741e7d87b0fbd38bd21cffa5d59ba124fe1e672f40",
     ),
     "scnet_masked_xl_ihf": ModelSpec(
         model_type="scnet_masked",
@@ -99,6 +102,7 @@ MODELS: dict[str, ModelSpec] = {
                  "community weights, training data not stated"),
         reported=("Mel-Band RoFormer vocals (Kimberley Jensen), MSST pretrained_models.md: "
                   "Multisong vocals 10.98"),
+        config_sha256="f63f38eb1e6e40a7db0dade714a5ae257555dd8748f4e774eae8679275a81926",
     ),
     "mdx23c_drumsep_6stem": ModelSpec(
         model_type="mdx23c",
@@ -112,6 +116,7 @@ MODELS: dict[str, ModelSpec] = {
         reported=("MDX23C DrumSep 6-stem (kick, snare, toms, hh, ride, crash), aufr33 + jarredou "
                   "ep 141, MSST pretrained_models.md on the DrumSep test set: kick 14.54, snare "
                   "9.79, toms 10.63, hh 3.19, ride+crash 6.08; input is a drums stem"),
+        config_sha256="1f019da093523d34b95912add62c5ab5467d5640c3361c0cbf7a3dcab2bdd4ab",
     ),
     "bs_roformer_sw": ModelSpec(
         model_type="bs_roformer",
