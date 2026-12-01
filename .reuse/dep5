@@ -22,3 +22,7 @@ License: CC0-1.0
 Files: service/base-image.ref
 Copyright: 2026 Raphael Eismann
 License: CC0-1.0
+
+Files: service/README.md
+Copyright: 2026 Raphael Eismann
+License: CC-BY-SA-4.0

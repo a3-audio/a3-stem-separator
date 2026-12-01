@@ -159,6 +159,19 @@ class PinsAndVersionTest(unittest.TestCase):
         self.assertIn("--format docker", text, "podman keeps HEALTHCHECK only in docker format")
 
 
+class DocsTest(unittest.TestCase):
+    def test_the_run_line_matches_the_image(self):
+        text = (SERVICE / "README.md").read_text(encoding="utf-8")
+        run = re.search(r"^docker run .*?(?<!\\)$", text, re.M | re.S)[0]
+        port = module_constant(SERVICE_MAIN, "DEFAULT_PORT")
+        for part in ("--gpus all", f"-p 127.0.0.1:{port}:{port}", "-v a3sep-weights:/weights",
+                     "-v a3sep-data:/data", '-e A3SEP_TOKEN="$TOKEN"',
+                     "ghcr.io/a3-audio/a3-stem-separator:$VERSION"):
+            self.assertIn(part, run)
+        self.assertNotIn(":latest", run)
+        self.assertIn("untested", text.lower())
+
+
 class HeadersTest(unittest.TestCase):
     def test_every_recipe_file_has_an_spdx_header(self):
         files = [*SERVICE.glob("*.sh"), *SERVICE.glob("*.py"), SERVICE / "Containerfile",
@@ -167,7 +180,9 @@ class HeadersTest(unittest.TestCase):
         for path in files:
             with self.subTest(path=path.name):
                 head = "\n".join(path.read_text().splitlines()[:3])
+                # REUSE-IgnoreStart
                 self.assertRegex(head, r"SPDX-License-Identifier: (GPL-3\.0-or-later|CC0-1\.0)")
+                # REUSE-IgnoreEnd
 
     def test_scripts_are_executable_and_strict(self):
         for name in ("build.sh", "smoke.sh", "lock.sh", "resolve-base.sh"):
