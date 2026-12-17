@@ -191,6 +191,38 @@ no file names. Modal routes payloads above 2 MiB — every track — through its
 the US, and its retention for that storage is not stated on its data-residency page. Read Modal's
 current statement on this before uploading material that must not leave your hands.
 
+## Analyze: beats and events (service API 1.1)
+
+The HTTP service (`service/`, API in [`service/api-v1.md`](service/api-v1.md) section 3.10) also
+runs an **analyze** job beside the separation, for A3 Tunes: beats, downbeats and tempo from
+[Beat This!](https://github.com/CPJKU/beat_this) (beat-this 1.1.0, checkpoint `final0`, MIT code
+and weights, no DBN and so no madmom), and four kinds of events -- `build-up`, `roll`, `drop`,
+`breakdown` -- from our own feature code on the stems (`src/stemseparator/analysis/`, numpy only,
+no trained weights). It takes the four stems of an existing set as one 8-channel upload, so a set
+is analysed without separating it again, or the mix alone (events then at 0.7 of their
+confidence). The rules and their confidence formulas are in `analysis/events.py`'s docstring.
+Cues are an empty list until a cue model is wired into `analysis.analyze.no_cues`'s place.
+
+The Beat This! checkpoint is fetched into the weights folder on the first analysis, checked
+against its pinned sha256. CPU time for the features and rules: about 6 s for an 8-minute set;
+Beat This! itself is measured on the GPU at the first deploy.
+
+### Deploy (maintainer)
+
+Nothing of this runs on Modal until the image is rebuilt and deployed again. With a new version
+`VERSION` (the image tag, e.g. `03.6`):
+
+```
+service/build.sh "$VERSION"
+service/smoke.sh "ghcr.io/a3-audio/a3-stem-separator:$VERSION" "$VERSION"
+git tag "v$VERSION" && git push origin "v$VERSION"     # publishes the image (image.yml)
+A3SEP_IMAGE="ghcr.io/a3-audio/a3-stem-separator:$VERSION" modal deploy service/modal_serve.py
+```
+
+Then `GET /v1/info` must report `"api": {"major": 1, "minor": 1}` and one entry in `analyzers`.
+The CLI's own Modal app (`modal_app.py`, `modal deploy modal_app.py`) carries beat-this in its
+image too but has no analyze function; Tunes reaches the analysis only through the service.
+
 ## Model weights
 
 The weights are downloaded from their public release pages at run time and are never committed to
@@ -206,6 +238,7 @@ download is checked against it. Licences as published:
 | BS PolarFormer | MSST GitHub release v1.0.20 | none stated for the weights (MSST's code is MIT) |
 | Mel-Band RoFormer deux (becruily) | Hugging Face `becruily/mel-band-roformer-deux`, revision-pinned | cc-by-nc-4.0 (non-commercial) |
 | htdemucs_ft | Meta's Demucs release | Demucs repository MIT; none stated separately for the weights |
+| Beat This! `final0` (analyze job) | CPJKU cloud share, sha256-pinned | MIT (code and published weights); some of its training data is copyrighted or under limited CC licences, as its README notes |
 
 These are community and research weights with unclear terms for commercial use. That is fine for
 a personal DJ library; check each model's terms before using its stems commercially.
