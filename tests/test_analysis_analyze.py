@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""analyze(): stems or mix in, the contract JSON (.claude analyze-contract, schema 1) out."""
+import copy
+import json
+import unittest
+
+import numpy as np
+
+from stemseparator.analysis import analyze
+from tests import analysis_signals as signals
+
+STEM_NAMES = ("low", "tops", "music", "vocals")
+
+
+def grid_tracker(calls: list | None = None):
+    def track(mono, sample_rate):
+        if calls is not None:
+            calls.append((mono.shape, sample_rate))
+        return signals.beat_grid()
+    return track
+
+
+def stems_as_channels() -> np.ndarray:
+    """The four mono stems as eight channels (frames, 8): each stem as a stereo pair."""
+    stems = signals.make_stems()
+    return np.stack([stems[name] for name in STEM_NAMES for _ in range(2)], axis=1)
+
+
+class AnalyzeStemsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.calls = []
+        cls.result = analyze.analyze(stems_as_channels(), signals.SAMPLE_RATE, STEM_NAMES,
+                                     grid_tracker(cls.calls))
+
+    def test_the_result_follows_the_contract(self):
+        analyze.validate_result(self.result)
+        self.assertEqual(self.result["schema"], 1)
+        self.assertEqual(self.result["analyzer"], {"name": "a3-analyze", "version": "1",
+                                                   "beats": "beat-this",
+                                                   "events": "a3-features-1"})
+
+    def test_beats_come_from_the_tracker_on_the_mono_mix(self):
+        self.assertEqual(self.calls, [((len(stems_as_channels()),), signals.SAMPLE_RATE)])
+        self.assertEqual(len(self.result["beats"]), signals.BARS * 4)
+        self.assertEqual(self.result["downbeats"][:2], [0.0, 2.0])
+
+    def test_tempo(self):
+        self.assertAlmostEqual(self.result["tempo"]["bpm"], 120.0, places=1)
+        self.assertAlmostEqual(self.result["tempo"]["confidence"], 1.0)
+
+    def test_events_carry_times_on_their_downbeats(self):
+        drops = [e for e in self.result["events"] if e["kind"] == "drop"]
+        self.assertEqual([(d["start_bar"], d["end_bar"]) for d in drops], [(24, 32)])
+        self.assertAlmostEqual(drops[0]["start"], 48.0)
+        self.assertAlmostEqual(drops[0]["end"], 64.0)
+        self.assertGreaterEqual(drops[0]["confidence"], 0.5)
+        self.assertEqual({e["kind"] for e in self.result["events"]},
+                         {"build-up", "roll", "drop", "breakdown"})
+
+    def test_cues_are_empty_until_a_detector_is_wired(self):
+        self.assertEqual(self.result["cues"], [])
+
+    def test_the_result_is_strict_json_and_round_trips(self):
+        text = json.dumps(self.result, allow_nan=False)
+        self.assertEqual(json.loads(text), self.result)
+
+
+class AnalyzeMixTest(unittest.TestCase):
+    def test_a_mix_alone_gives_beats_and_lower_confidence(self):
+        mix = sum(signals.make_stems().values())
+        result = analyze.analyze(np.stack([mix, mix], axis=1), signals.SAMPLE_RATE, None,
+                                 grid_tracker())
+        analyze.validate_result(result)
+        drops = [e for e in result["events"] if e["kind"] == "drop"]
+        self.assertIn(24, [d["start_bar"] for d in drops])
+        for event in result["events"]:
+            self.assertLessEqual(event["confidence"], analyze.MIX_CONFIDENCE)
+
+    def test_silence_has_no_beats_and_no_events(self):
+        result = analyze.analyze(np.zeros((22050, 2)), 22050, None, lambda m, s: ([], []))
+        analyze.validate_result(result)
+        self.assertEqual((result["beats"], result["downbeats"], result["events"]), ([], [], []))
+        self.assertEqual(result["tempo"], {"bpm": 0.0, "confidence": 0.0})
+
+
+class InputsTest(unittest.TestCase):
+    def test_eight_channels_need_four_stem_names(self):
+        with self.assertRaises(ValueError):
+            analyze.analyze(np.zeros((100, 8)), 22050, ("low", "tops"), grid_tracker())
+
+    def test_stem_names_need_eight_channels(self):
+        with self.assertRaises(ValueError):
+            analyze.analyze(np.zeros((100, 2)), 22050, STEM_NAMES, grid_tracker())
+
+    def test_the_cue_detector_is_called_with_the_grid(self):
+        seen = []
+
+        def detector(mono, sample_rate, beats, downbeats):
+            seen.append((len(beats), len(downbeats)))
+            return [{"time": 48.0, "bar": 24, "kind": "cue", "confidence": 0.9}]
+
+        mix = sum(signals.make_stems().values())
+        result = analyze.analyze(mix[:, None], signals.SAMPLE_RATE, None, grid_tracker(),
+                                 cue_detector=detector)
+        self.assertEqual(seen, [(signals.BARS * 4, signals.BARS)])
+        self.assertEqual(result["cues"], [{"time": 48.0, "bar": 24, "kind": "cue",
+                                           "confidence": 0.9}])
+
+
+class ValidateTest(unittest.TestCase):
+    def valid(self) -> dict:
+        return {"schema": 1, "analyzer": dict(analyze.ANALYZER),
+                "tempo": {"bpm": 128.0, "confidence": 0.9},
+                "beats": [0.5, 0.97, 1.44, 1.91, 2.38], "downbeats": [0.5, 2.38],
+                "events": [{"kind": "drop", "start": 0.5, "end": 2.38, "start_bar": 0,
+                            "end_bar": 1, "confidence": 0.8, "evidence": {"x": 1.0}}],
+                "cues": []}
+
+    def test_absent_and_empty_cues_are_both_valid_and_round_trip(self):
+        for cues in ("absent", []):
+            result = self.valid()
+            if cues == "absent":
+                del result["cues"]
+            analyze.validate_result(result)
+            self.assertEqual(json.loads(json.dumps(result)), result)
+
+    def test_refusals(self):
+        cases = {
+            "confidence above 1": lambda r: r["events"][0].update(confidence=1.5),
+            "unknown kind": lambda r: r["events"][0].update(kind="chorus"),
+            "start off its downbeat": lambda r: r["events"][0].update(start=0.7),
+            "bar not an integer": lambda r: r["events"][0].update(start_bar=0.0),
+            "empty span": lambda r: r["events"][0].update(end_bar=0),
+            "evidence not numbers": lambda r: r["events"][0].update(evidence={"x": "y"}),
+            "tempo confidence": lambda r: r["tempo"].update(confidence=-0.1),
+            "schema": lambda r: r.update(schema=2),
+            "cue kind": lambda r: r.update(cues=[{"time": 1.0, "bar": 0, "kind": "x",
+                                                  "confidence": 0.5}]),
+            "unsorted events": lambda r: r["events"].insert(0, {**r["events"][0], "start_bar": 1,
+                                                                 "end_bar": 2, "start": 2.38,
+                                                                 "end": 4.0, "kind": "roll"}),
+            "overlap in a kind": lambda r: r["events"].append({**r["events"][0]}),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                result = copy.deepcopy(self.valid())
+                spoil(result)
+                with self.assertRaises(ValueError):
+                    analyze.validate_result(result)
+
+
+if __name__ == "__main__":
+    unittest.main()

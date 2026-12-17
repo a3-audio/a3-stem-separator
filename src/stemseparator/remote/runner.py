@@ -90,10 +90,15 @@ def weights_files(spec: ModelSpec) -> list[tuple[str, Path]]:
     return [(url, _weights_path(url)) for url, _ in _remote_files(spec)]
 
 
+def download_missing_files(files: list[tuple[str, str | None]]) -> bool:
+    """(url, sha256) pairs: fetches what is not in WEIGHTS_DIR yet; True when anything was."""
+    downloaded = [_ensure_file(url, sha256) for url, sha256 in files]
+    return any(downloaded)
+
+
 def download_missing(spec: ModelSpec) -> bool:
     """Fetches what is not in WEIGHTS_DIR yet; True when anything new needs a Volume commit."""
-    downloaded = [_ensure_file(url, sha256) for url, sha256 in _remote_files(spec)]
-    return any(downloaded)
+    return download_missing_files(_remote_files(spec))
 
 
 def ensure_weights(spec: ModelSpec) -> list[Path]:
