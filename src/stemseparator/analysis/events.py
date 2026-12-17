@@ -8,13 +8,16 @@ than FULL_BELOW_DB under it. Bars count from 0 at the first downbeat; every even
 on a bar line.
 
 Confidence, each term clipped to [0, 1]:
-  drop       0.4 * rise_db/12 + 0.2 * cut_beats/4 + 0.2 * low_depth_db/20 + 0.2 * grid
+  drop       (0.5 * rise_db/12 + 0.25 * low_depth_db/20 + 0.25 * grid) * (away/4)^2 (>= 0.2)
              A drop bar has the bass at full for two bars and either low beats right before it
              (a cut-out: cut_beats) or a low bar within the 16 before it with no full bar since
              (the bass faded back in). rise_db: the drop bar's bass level over the beats before
              it (at least 8, or the whole cut-out), at least 3 dB; low_depth_db: full level
-             minus the lowest bar of those 16; grid: 1 on bars 0, 8, 16, ..., 0.5 on the other
-             multiples of 4, else 0
+             minus the lowest bar of those 16; away: bars without full bass right before it (or
+             the cut-out in bars): a one- or two-bar break stays under 0.5, a breakdown does not;
+             grid: 1 on the phrase bars (every 8th, counted from the phase most drop candidates
+             share, so a pickup bar before the first downbeat does not shift it), 0.5 on the
+             other multiples of 4, else 0
   breakdown  0.6 * depth_db/20 + 0.4 * bars/8
              bass and drums both low for 4 bars (a one-bar gap does not split it); where the
              bass stem carries the kick (space4 `low`, or the mix), the bass alone decides.
@@ -44,6 +47,8 @@ MIN_DROP_RISE_DB = 3.0
 DROP_LOOKBACK_BEATS = 8
 MAX_DROP_BARS = 16
 LOW_LOOKBACK_BARS = 16
+BREAK_BARS = 4  # a break this long or longer before the drop counts in full
+MIN_BREAK_SHARE = 0.2
 MIN_BREAKDOWN_BARS = 4
 BUILD_UP_BARS = (4, 16)
 MIN_BUILD_UP_RISE_DB = 3.0
@@ -109,13 +114,30 @@ def _drop_end(start: int, bass_bar: np.ndarray, low_level: float) -> int:
     return end
 
 
+def _bars_below_full(bar: int, full: np.ndarray, cut_beats: int) -> float:
+    """How long the bass was away: non-full bars right before `bar`, or the cut-out in bars."""
+    count = 0
+    while bar - count - 1 >= 0 and not full[bar - count - 1]:
+        count += 1
+    return max(float(count), cut_beats / 4)
+
+
+def _phrase_phase(bars: list[int]) -> int:
+    """The bar (mod 8) the phrases start on, from the drop candidates: a grid's first downbeat
+    is often a pickup bar or two before the first phrase. 0 with fewer than three candidates."""
+    if len(bars) < 3:
+        return 0
+    counts = np.bincount([bar % 8 for bar in bars], minlength=8)
+    return int(np.argmax(counts))
+
+
 def find_drops(f: TrackFeatures) -> list[Event]:
     reference = _reference(f.bass_db_bar)
     low_level, full_level = reference - LOW_BELOW_DB, reference - FULL_BELOW_DB
     low_beat = f.bass_db_beat < low_level
     full = f.bass_db_bar >= full_level
     first_beat_of_bar = {int(bar): beat for beat, bar in reversed(list(enumerate(f.beat_bar)))}
-    drops: list[Event] = []
+    candidates = []
     for bar in range(1, f.bars):
         sustained = full[bar] and (bar + 1 >= f.bars or full[bar + 1])
         beat = first_beat_of_bar.get(bar)
@@ -130,14 +152,20 @@ def find_drops(f: TrackFeatures) -> list[Event]:
             continue
         lookback = f.bass_db_bar[max(0, bar - LOW_LOOKBACK_BARS):bar]
         depth = float(full_level + FULL_BELOW_DB - np.min(lookback))
-        confidence = (0.4 * _clip(rise / 12) + 0.2 * _clip(cut / 4) + 0.2 * _clip(depth / 20)
-                      + 0.2 * _grid_score(bar))
+        candidates.append((bar, rise, cut, depth, _bars_below_full(bar, full, cut)))
+    phase = _phrase_phase([bar for bar, *_ in candidates])
+    drops: list[Event] = []
+    for bar, rise, cut, depth, away in candidates:
+        strength = (0.5 * _clip(rise / 12) + 0.25 * _clip(depth / 20)
+                    + 0.25 * _grid_score(bar - phase))
+        confidence = strength * max(_clip(away / BREAK_BARS) ** 2, MIN_BREAK_SHARE)
         if drops and drops[-1].end_bar > bar:
             drops[-1] = Event("drop", drops[-1].start_bar, bar, drops[-1].confidence,
                               drops[-1].evidence)
         drops.append(Event("drop", bar, _drop_end(bar, f.bass_db_bar, low_level),
                            _clip(confidence),
-                           {"bass_energy_rise_db": round(rise, 1), "cut_beats": cut}))
+                           {"bass_energy_rise_db": round(rise, 1), "cut_beats": cut,
+                            "bars_without_bass": round(away, 2), "phrase_phase": phase}))
     return drops
 
 

@@ -75,6 +75,21 @@ class DropTest(unittest.TestCase):
         self.assertEqual([d.start_bar for d in drops], [20])
         self.assertEqual(drops[0].evidence["cut_beats"], 0)
 
+    def test_a_short_break_gives_a_less_certain_drop_than_a_long_one(self):
+        short = events.find_drops(made(32, **with_bass_cut(32, range(14, 16))))[0]
+        long = events.find_drops(made(32, **with_bass_cut(32, range(8, 16))))[0]
+        self.assertEqual((short.start_bar, long.start_bar), (16, 16))
+        self.assertLess(short.confidence, 0.5)
+        self.assertGreaterEqual(long.confidence, 0.9)
+
+    def test_the_phrase_grid_comes_from_the_drops_themselves(self):
+        # a pickup bar before the first downbeat: every drop lands on 7 mod 8
+        cuts = [*range(3, 7), *range(19, 23), *range(35, 39)]
+        drops = events.find_drops(made(56, **with_bass_cut(56, cuts)))
+        self.assertEqual([d.start_bar for d in drops], [7, 23, 39])
+        for drop in drops:
+            self.assertGreaterEqual(drop.confidence, 0.9)
+
     def test_a_fade_in_without_a_low_stretch_before_it_is_no_drop(self):
         bass_bar = np.full(32, FULL_DB)
         bass_bar[12:16] = FULL_DB - 8
