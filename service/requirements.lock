@@ -14,6 +14,10 @@ beartype==0.14.1 \
     --hash=sha256:0f70fccdb8eb6d7ddfaa3ffe3a0b66cf2edeb13452bd71ad46615775c2fa34f6 \
     --hash=sha256:23df4715d19cebb2ce60e53c3cf44cd925843f00c71938222d777ea6332de3cb
     # via -r requirements.in
+beat-this==1.1.0 \
+    --hash=sha256:3017c741f972972a650edcaccfe5760687fe4f5587feaa98896d90f866c2435c \
+    --hash=sha256:3f2b2d1e027c6dac380bf80c71555e3c28a4036a7f1af20129a945915a72a645
+    # via -r requirements.in
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
     --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
@@ -422,6 +426,7 @@ einops==0.8.1 \
     --hash=sha256:de5d960a7a761225532e0f1959e5315ebeafc0cd43394732f103ca44b9837e84
     # via
     #   -r requirements.in
+    #   beat-this
     #   demucs
     #   pope-pytorch
     #   rotary-embedding-torch
@@ -1021,6 +1026,7 @@ numpy==2.5.5 \
     --hash=sha256:ff5c1ab54a637c0adcdbb69ad10e5c4f1c4dedba69c0d1de383249b70c36908f
     # via
     #   -r requirements.in
+    #   beat-this
     #   diffq
     #   einx
     #   librosa
@@ -1235,7 +1241,9 @@ retrying==1.4.2 \
 rotary-embedding-torch==0.3.5 \
     --hash=sha256:87f21eb4178dd82ff149303f754e39adde8b6ab1f8b797d6ca547267f359dc3a \
     --hash=sha256:93f92f4ea1881439ce1f13ccf7b27d090833eb4984982ae93a7f1181575f9b29
-    # via -r requirements.in
+    # via
+    #   -r requirements.in
+    #   beat-this
 scikit-learn==1.9.1 \
     --hash=sha256:09f4d73049cd63575157f6b1060e06a8c83a4bd3488dbfaeedf35ccba7aad712 \
     --hash=sha256:0c0f8b5d09b44101cea2767f300680bada1ea27f976fe4b48b83950a4f55a49a \
@@ -1398,7 +1406,9 @@ soxr==1.2.0 \
     --hash=sha256:e48aa895fe907029c83b0c3b3e711514d99fc70caf5cb30e85f932b797fefeef \
     --hash=sha256:e51baa03e3c73471b39ca5bc4e56ee8e781e8319fdd01e2a6b45e38a93f408a5 \
     --hash=sha256:f7875fee7cd74d9b49f7809f389ffb1349a287e844f0414a7a7db890031edf9c
-    # via librosa
+    # via
+    #   beat-this
+    #   librosa
 submitit==1.5.4 \
     --hash=sha256:7100848bd1cdda79c7196e54ee830793ae75fd7adde0c5bef738d72360a07508 \
     --hash=sha256:c26f3a7c8d4150eaf70b1da71e2023e9e9936c93e8342ed7db910f29158561c5
@@ -1444,6 +1454,7 @@ torch==2.11.0 \
     --hash=sha256:fbf39280699d1b869f55eac536deceaa1b60bd6788ba74f399cc67e60a5fab10
     # via
     #   -r requirements.in
+    #   beat-this
     #   demucs
     #   diffq
     #   dora-search
@@ -1490,6 +1501,7 @@ torchaudio==2.11.0 \
     --hash=sha256:ed404c4399ad7f172c86a47c1b25293d322d1d58e26b10b0456a86cf67d37d84
     # via
     #   -r requirements.in
+    #   beat-this
     #   demucs
     #   openunmix
 tqdm==4.70.1 \

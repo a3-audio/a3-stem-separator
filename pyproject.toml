@@ -15,6 +15,10 @@ dependencies = [
     "mutagen>=1.48",
 ]
 
+[project.optional-dependencies]
+# The analyze job's beat tracker; the image installs it from service/requirements.lock.
+analyze = ["beat-this==1.1.0"]
+
 [project.scripts]
 stemseparator = "stemseparator.cli:main_entry"
 a3sep-serve = "stemseparator.service.main:serve_entry"

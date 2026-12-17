@@ -24,6 +24,8 @@ demucs==4.0.0
 PoPE-pytorch==0.2.1
 einx[torch]==0.4.3
 torch-einops-utils==0.1.37
+# the analyze job's beats and downbeats (MIT code and weights; approved 2026-12-17)
+beat-this==1.1.0
 
 # stemseparator itself outside Modal: audio_io imports mutagen; the package is installed
 # with --no-build-isolation, so its build backend comes from the lock as well.
