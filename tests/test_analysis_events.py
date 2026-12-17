@@ -66,6 +66,21 @@ class DropTest(unittest.TestCase):
     def test_the_first_bar_of_the_track_is_no_drop(self):
         self.assertEqual(events.find_drops(made(16)), [])
 
+    def test_a_bass_that_fades_back_in_after_a_low_stretch_drops_where_it_is_full(self):
+        bass_bar = np.full(32, FULL_DB)
+        bass_bar[8:16] = LOW_DB
+        bass_bar[16:20] = [FULL_DB - 9, FULL_DB - 8, FULL_DB - 7.5, FULL_DB - 7]
+        drops = events.find_drops(made(32, bass_db_bar=bass_bar,
+                                       bass_db_beat=np.repeat(bass_bar, 4)))
+        self.assertEqual([d.start_bar for d in drops], [20])
+        self.assertEqual(drops[0].evidence["cut_beats"], 0)
+
+    def test_a_fade_in_without_a_low_stretch_before_it_is_no_drop(self):
+        bass_bar = np.full(32, FULL_DB)
+        bass_bar[12:16] = FULL_DB - 8
+        self.assertEqual(events.find_drops(made(32, bass_db_bar=bass_bar,
+                                                bass_db_beat=np.repeat(bass_bar, 4))), [])
+
 
 class BreakdownTest(unittest.TestCase):
     def quiet(self, bars: int, quiet_bars) -> track.TrackFeatures:
@@ -80,6 +95,19 @@ class BreakdownTest(unittest.TestCase):
 
     def test_three_bars_are_too_short(self):
         self.assertEqual(events.find_breakdowns(self.quiet(16, range(4, 7))), [])
+
+    def test_bass_alone_low_is_no_breakdown_when_the_kick_is_in_the_drums(self):
+        self.assertEqual(events.find_breakdowns(made(16, **with_bass_cut(16, range(4, 12)))), [])
+
+    def test_bass_alone_low_is_a_breakdown_when_the_kick_is_in_the_bass_stem(self):
+        found = events.find_breakdowns(made(16, kick_in_bass=True,
+                                            **with_bass_cut(16, range(4, 12))))
+        self.assertEqual([(b.start_bar, b.end_bar) for b in found], [(4, 12)])
+        self.assertGreaterEqual(found[0].confidence, 0.9)
+
+    def test_a_one_bar_gap_does_not_split_a_breakdown(self):
+        found = events.find_breakdowns(self.quiet(24, [*range(4, 8), *range(9, 14)]))
+        self.assertEqual([(b.start_bar, b.end_bar) for b in found], [(4, 14)])
 
     def test_drums_alone_dropping_is_no_breakdown(self):
         drums = np.full(16, FULL_DB)
@@ -142,7 +170,8 @@ class GeneratedTrackTest(unittest.TestCase):
         beats, downbeats = signals.beat_grid()
         roles = track.roles_from_stems(stems)
         cls.features = track.measure(roles, signals.SAMPLE_RATE, beats, downbeats,
-                                     len(stems["low"]) / signals.SAMPLE_RATE)
+                                     len(stems["low"]) / signals.SAMPLE_RATE,
+                                     track.kick_in_bass(stems))
         cls.found = events.detect_events(cls.features)
 
     def test_the_drop_lands_on_bar_24(self):
@@ -155,11 +184,11 @@ class GeneratedTrackTest(unittest.TestCase):
     def test_no_other_drop(self):
         self.assertEqual([d.start_bar for d in kinds(self.found, "drop")], [signals.DROP_BAR])
 
-    def test_the_breakdown_is_bars_8_to_16(self):
+    def test_the_breakdowns_are_the_kickless_stretches(self):
+        # space4 has the kick in `low`: bars 8-24 (breakdown and the build-up in it) and the
+        # outro have none, whatever the tops play
         breakdowns = kinds(self.found, "breakdown")
-        self.assertEqual(len(breakdowns), 1)
-        self.assertEqual(breakdowns[0].start_bar, 8)
-        self.assertIn(breakdowns[0].end_bar, (16, 17))
+        self.assertEqual([(b.start_bar, b.end_bar) for b in breakdowns], [(8, 24), (32, 36)])
 
     def test_the_build_up_ends_at_the_drop(self):
         build_ups = kinds(self.found, "build-up")

@@ -31,6 +31,7 @@ class TrackFeatures:
     centroid_hz_bar: np.ndarray  # drums + music brightness, power-weighted
     vocals_db_bar: np.ndarray
     roll_onsets_beat: np.ndarray  # onsets per beat in the snare band of the drums
+    kick_in_bass: bool = False  # the bass stem carries the kick (space4 `low`, or the mix)
 
     @property
     def bars(self) -> int:
@@ -54,6 +55,11 @@ def roles_from_stems(stems: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return roles
 
 
+def kick_in_bass(stem_names) -> bool:
+    """space4 puts bass and kick together in `low`: there, the kick going is the bass going."""
+    return "low" in stem_names
+
+
 def roles_from_mix(mix: np.ndarray) -> dict[str, np.ndarray | None]:
     """The mix stands in for bass, drums and music; there is no vocal stem."""
     mono = fx.to_mono(mix)
@@ -67,7 +73,7 @@ def _bar_centroid(frames: fx.FrameFeatures, edges: np.ndarray) -> np.ndarray:
 
 
 def measure(roles: dict[str, np.ndarray | None], sample_rate: int, beats: np.ndarray,
-            downbeats: np.ndarray, duration: float) -> TrackFeatures:
+            downbeats: np.ndarray, duration: float, kick_in_bass: bool = False) -> TrackFeatures:
     downbeats = np.asarray(downbeats, dtype=np.float64)
     beats = np.asarray(beats, dtype=np.float64)
     downbeats, beats = downbeats[downbeats < duration], beats[beats < duration]
@@ -93,4 +99,5 @@ def measure(roles: dict[str, np.ndarray | None], sample_rate: int, beats: np.nda
         riser_db_bar=fx.mean_db_per_interval(riser.total_power, riser.times, bar_edges, margin),
         centroid_hz_bar=_bar_centroid(riser, bar_edges),
         vocals_db_bar=vocals_db_bar,
-        roll_onsets_beat=fx.count_per_interval(onsets, beat_edges))
+        roll_onsets_beat=fx.count_per_interval(onsets, beat_edges),
+        kick_in_bass=kick_in_bass)

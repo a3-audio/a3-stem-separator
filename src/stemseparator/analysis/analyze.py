@@ -79,7 +79,8 @@ def analyze(audio: np.ndarray, sample_rate: int, stem_names, beat_tracker: BeatT
     if len(downbeats):
         on_stage("features", 0.5)
         roles = track.roles_from_stems(stems) if stems else track.roles_from_mix(mono)
-        features = track.measure(roles, sample_rate, beats, downbeats, duration)
+        kick = track.kick_in_bass(stems) if stems else True  # the mix holds its kick
+        features = track.measure(roles, sample_rate, beats, downbeats, duration, kick)
         on_stage("events", 0.9)
         scale = 1.0 if stems else MIX_CONFIDENCE
         found_events = [_event_json(event, features.bar_edges, scale)

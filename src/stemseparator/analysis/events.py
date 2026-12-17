@@ -8,12 +8,18 @@ than FULL_BELOW_DB under it. Bars count from 0 at the first downbeat; every even
 on a bar line.
 
 Confidence, each term clipped to [0, 1]:
-  drop       0.5 * rise_db/12 + 0.25 * cut_beats/4 + 0.25 * grid
-             rise_db: the drop bar's bass level over the bass of the beats before it (at least
-             8, or the whole cut-out); grid: 1 on bars 0, 8, 16, ..., 0.5 on the other multiples
-             of 4, else 0
+  drop       0.4 * rise_db/12 + 0.2 * cut_beats/4 + 0.2 * low_depth_db/20 + 0.2 * grid
+             A drop bar has the bass at full for two bars and either low beats right before it
+             (a cut-out: cut_beats) or a low bar within the 16 before it with no full bar since
+             (the bass faded back in). rise_db: the drop bar's bass level over the beats before
+             it (at least 8, or the whole cut-out), at least 3 dB; low_depth_db: full level
+             minus the lowest bar of those 16; grid: 1 on bars 0, 8, 16, ..., 0.5 on the other
+             multiples of 4, else 0
   breakdown  0.6 * depth_db/20 + 0.4 * bars/8
+             bass and drums both low for 4 bars (a one-bar gap does not split it); where the
+             bass stem carries the kick (space4 `low`, or the mix), the bass alone decides.
              depth_db: mean of the smaller of bass and drums distance under their references
+             (of the bass alone where it carries the kick)
   build-up   0.4 * rise_db/12 + 0.3 * octaves/1.5 + 0.3 * rising
              rise_db and octaves: level and brightness of the last two bars over the first two;
              rising: share of bar-to-bar steps that go up by more than 0.5 dB or 0.1 octave;
@@ -37,6 +43,7 @@ FULL_BELOW_DB = 6.0
 MIN_DROP_RISE_DB = 3.0
 DROP_LOOKBACK_BEATS = 8
 MAX_DROP_BARS = 16
+LOW_LOOKBACK_BARS = 16
 MIN_BREAKDOWN_BARS = 4
 BUILD_UP_BARS = (4, 16)
 MIN_BUILD_UP_RISE_DB = 3.0
@@ -85,6 +92,16 @@ def _low_beats_before(beat: int, low: np.ndarray) -> int:
     return count
 
 
+def _faded_in(bar: int, bass_bar: np.ndarray, low_level: float, full: np.ndarray) -> bool:
+    """A low bar within LOW_LOOKBACK_BARS before `bar`, and no full bar since it."""
+    for back in range(bar - 1, max(-1, bar - LOW_LOOKBACK_BARS - 1), -1):
+        if full[back]:
+            return False
+        if bass_bar[back] < low_level:
+            return True
+    return False
+
+
 def _drop_end(start: int, bass_bar: np.ndarray, low_level: float) -> int:
     end = start + 1
     while end < len(bass_bar) and end < start + MAX_DROP_BARS and bass_bar[end] >= low_level:
@@ -105,14 +122,16 @@ def find_drops(f: TrackFeatures) -> list[Event]:
         if not sustained or beat is None:
             continue
         cut = _low_beats_before(beat, low_beat)
-        if cut == 0:
+        if cut == 0 and not _faded_in(bar, f.bass_db_bar, low_level, full):
             continue
         before = f.bass_db_beat[max(0, beat - max(DROP_LOOKBACK_BEATS, cut)):beat]
         rise = float(f.bass_db_bar[bar] - _power_mean_db(before))
         if rise < MIN_DROP_RISE_DB:
             continue
-        confidence = (0.5 * _clip(rise / 12) + 0.25 * _clip(cut / 4)
-                      + 0.25 * _grid_score(bar))
+        lookback = f.bass_db_bar[max(0, bar - LOW_LOOKBACK_BARS):bar]
+        depth = float(full_level + FULL_BELOW_DB - np.min(lookback))
+        confidence = (0.4 * _clip(rise / 12) + 0.2 * _clip(cut / 4) + 0.2 * _clip(depth / 20)
+                      + 0.2 * _grid_score(bar))
         if drops and drops[-1].end_bar > bar:
             drops[-1] = Event("drop", drops[-1].start_bar, bar, drops[-1].confidence,
                               drops[-1].evidence)
@@ -139,13 +158,16 @@ def find_breakdowns(f: TrackFeatures) -> list[Event]:
     bass_ref, drums_ref = _reference(f.bass_db_bar), _reference(f.drums_db_bar)
     bass_under = bass_ref - f.bass_db_bar
     drums_under = drums_ref - f.drums_db_bar
-    quiet = (bass_under > LOW_BELOW_DB) & (drums_under > LOW_BELOW_DB)
+    quiet = (bass_under > LOW_BELOW_DB) & ((drums_under > LOW_BELOW_DB) | f.kick_in_bass)
+    gaps = np.flatnonzero(~quiet[1:-1] & quiet[:-2] & quiet[2:]) + 1
+    quiet[gaps] = True
     found = []
     for start, end in _runs(quiet):
         bars = end - start
         if bars < MIN_BREAKDOWN_BARS:
             continue
-        depth = float(np.mean(np.minimum(bass_under[start:end], drums_under[start:end])))
+        under = bass_under if f.kick_in_bass else np.minimum(bass_under, drums_under)
+        depth = float(np.mean(under[start:end]))
         confidence = 0.6 * _clip(depth / 20) + 0.4 * _clip(bars / 8)
         found.append(Event("breakdown", start, end, _clip(confidence),
                            {"depth_db": round(depth, 1), "bars": bars}))
