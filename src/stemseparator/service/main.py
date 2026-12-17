@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, TextIO
 
+from stemseparator.analysis.local import LocalAnalyzer
 from stemseparator.local_separator import DEVICE_KINDS, LocalSeparator
 from stemseparator.remote import runner
 from stemseparator.remote.registry import DEFAULT_MODEL_SET, MODEL_SETS, MODELS, WEIGHTS_DIR
@@ -136,11 +137,12 @@ def _sweep_forever(store: JobStore, stop: threading.Event) -> None:
         store.sweep()
 
 
-def build_server(config: ServeConfig, separator) -> tuple[ServiceServer, JobStore]:
+def build_server(config: ServeConfig, separator,
+                 analyzer=None) -> tuple[ServiceServer, JobStore]:
     # runner reads the weights folder from the environment at each call.
     os.environ[runner.WEIGHTS_DIR_ENV] = str(config.weights_dir)
     remove_stale_roots(config.data_dir)
-    store = JobStore(config.data_dir, separator, config.limits)
+    store = JobStore(config.data_dir, separator, config.limits, analyzer=analyzer)
     image = image_from_environment()
     app = ServiceApp(store, lambda: build_info(config.limits, image, separator.device_info()),
                      config.token, config.limits)
@@ -148,9 +150,10 @@ def build_server(config: ServeConfig, separator) -> tuple[ServiceServer, JobStor
 
 
 def serve(config: ServeConfig, separator=None,
-          on_listening: Callable[[ServiceServer], None] | None = None) -> None:
+          on_listening: Callable[[ServiceServer], None] | None = None, analyzer=None) -> None:
     separator = separator or LocalSeparator(config.device)
-    server, store = build_server(config, separator)
+    analyzer = analyzer or LocalAnalyzer(config.device)
+    server, store = build_server(config, separator, analyzer)
     stop = threading.Event()
     store.start_worker()
     threading.Thread(target=_warm_up, args=(separator, store), daemon=True).start()

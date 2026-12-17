@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from stemseparator import cost
+from stemseparator.analysis import local as analyzer
 from stemseparator.local_separator import DeviceInfo
 from stemseparator.pipeline import OUTPUT_SAMPLE_RATE
 from stemseparator.remote import runner
 from stemseparator.remote.registry import DEFAULT_MODEL_SET, MODEL_SETS, MODELS, MSST_COMMIT
 from stemseparator.service.jobs import FORMATS, Limits
 
-API_MAJOR, API_MINOR = 1, 0
+API_MAJOR, API_MINOR = 1, 1
 CHANNELS = (1, 2)
 # Set by the image build (13.6c); a source checkout reports what it is.
 IMAGE_VERSION_ENV = "A3SEP_IMAGE_VERSION"
@@ -52,6 +53,7 @@ def build_info(limits: Limits, image: ImageInfo, device: DeviceInfo) -> dict:
                   "msst_commit": MSST_COMMIT},
         "device": {"kind": device.kind, "name": device.name, "memory_gb": device.memory_gb},
         "model_sets": [_model_set(name) for name in MODEL_SETS],
+        "analyzers": [analyzer.describe()],
         "limits": {"max_seconds": limits.max_seconds,
                    "max_upload_bytes": limits.max_upload_bytes,
                    "chunk_bytes": limits.chunk_bytes, "formats": list(FORMATS),

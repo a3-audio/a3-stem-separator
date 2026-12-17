@@ -1,6 +1,10 @@
 # A³ stem separation service: HTTP API v1
 
-API version: **1.0**
+API version: **1.1**
+
+Version 1.1 adds the **analyze** job (section 3.10): beats, downbeats, tempo and events (build-up,
+roll, drop, breakdown) of a track or of its four stems, through the same create/upload/start/poll
+path as a separation. A 1.0 client keeps working unchanged (section 9 and 13).
 
 This is the contract between the separation server (Python, inside the A³ image) and its
 clients (first of all A³ Tunes, C++). Both sides are written from this document alone. The JSON
@@ -58,6 +62,7 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | `POST /v1/jobs/{job}/start` | all bytes are in: check and queue | `202`, shape `status` |
 | `GET /v1/jobs/{job}` | status (poll) | `200`, shape `status` |
 | `GET /v1/jobs/{job}/stems/{n}` | stem `n` = 1..4 as FLAC; `Range` supported | `200` / `206`, `audio/flac` |
+| `GET /v1/jobs/{job}/analysis` | the result of an analyze job (1.1) | `200`, shape `analysis` |
 | `DELETE /v1/jobs/{job}` | cancel if needed and delete everything of the job | `204` |
 
 Anything else: a path that is not listed gives `404 not_found`; a listed path with another
@@ -84,7 +89,7 @@ the version rule of section 9 before it uploads anything.
 |---|---|---|
 | `api` | object | the API version this server speaks under `/v1/` |
 | `api.major` | integer | always `1` under `/v1/` |
-| `api.minor` | integer | `0` for this document; grows with compatible additions |
+| `api.minor` | integer | `1` for this document; grows with compatible additions |
 | `image` | object | what is running |
 | `image.version` | string | the A³ image version, e.g. `03.4` (the separator's tag without `v`) |
 | `image.revision` | string | `git describe` of the separator source in the image |
@@ -102,6 +107,16 @@ the version rule of section 9 before it uploads anything.
 | `model_sets[].models` | array | the set's models in run order (`ModelSet.models`) |
 | `model_sets[].models[].name` | string | the registry key of the model (`registry.MODELS`) |
 | `model_sets[].models[].licence` | string | `ModelSpec.licence`, verbatim |
+| `analyzers` | array | the analyze jobs the server runs (1.1); one entry today |
+| `analyzers[].name` | string | `a3-analyze`, as `analyzer.name` in the result |
+| `analyzers[].version` | string | as `analyzer.version` in the result |
+| `analyzers[].beats` | string | the beat tracker, `beat-this` |
+| `analyzers[].events` | string | the event rules, `a3-features-1` |
+| `analyzers[].inputs` | array of string | `mix` and `stems`: what an analyze job may upload (section 3.10) |
+| `analyzers[].weights_ready` | boolean | the beat tracker's checkpoint is on the server's disk |
+| `analyzers[].models` | array | the models an analysis runs |
+| `analyzers[].models[].name` | string | e.g. `beat-this-final0` |
+| `analyzers[].models[].licence` | string | as published next to the weights, verbatim |
 | `limits` | object | what the server accepts |
 | `limits.max_seconds` | number | longest track in seconds (`pipeline.MAX_SECONDS`, 1200) |
 | `limits.max_upload_bytes` | integer | largest upload; default 536870912 (512 MiB) |
@@ -128,15 +143,20 @@ Body:
 <!-- shape: create_job_request -->
 | Field | Type | Meaning |
 |---|---|---|
-| `model_set` | string | a `model_sets[].name` from `/v1/info` |
+| `kind` | string or null | `separate` or `analyze` (1.1); absent or `null` is `separate`, so a 1.0 body is a separation |
+| `model_set` | string or null | a `model_sets[].name` from `/v1/info`; `null` (or absent) for `analyze` |
 | `bytes` | integer | size of the track file, 1..`max_upload_bytes` |
 | `sha256` | string | SHA-256 of the whole track file, exactly the bytes that will be uploaded |
 | `format` | string | `flac`, `wav` or `aiff`: what the client believes the file is |
+| `stems` | array of string or null | `analyze` only (1.1): the four stem names in the upload's channel-pair order, or `null` when the upload is the mix; must be `null` (or absent) for `separate` |
 
 Checks, in this order: `400 bad_request` (body not JSON, a field missing or of the wrong type,
 `sha256` not 64 lower-case hex, `Idempotency-Key` missing or not `<sha256>:<model_set>` of this
-body), `413 too_large` (`bytes` above the limit), `415 unsupported_format` (`format` not in the
-list), `422 unknown_model_set`, `503 warming_up`, `507 no_space`, `429 busy`.
+body; `<sha256>:analyze` for an analysis; `kind` unknown; `model_set` given for an analysis or
+`stems` for a separation; `stems` not four names covering the roles of section 3.10; an analysis
+on a server without an analyzer), `413 too_large` (`bytes` above the limit),
+`415 unsupported_format` (`format` not in the list), `422 unknown_model_set` (separations only),
+`503 warming_up`, `507 no_space`, `429 busy`.
 
 `201` (new job) or `200` (the job this key already names, in whatever state it is), shape `job`:
 
@@ -144,6 +164,7 @@ list), `422 unknown_model_set`, `503 warming_up`, `507 no_space`, `429 busy`.
 | Field | Type | Meaning |
 |---|---|---|
 | `job` | string | the job id |
+| `kind` | string | `separate` or `analyze` (1.1) |
 | `state` | string | the job's state (section 4); `uploading` for a new job |
 | `chunk_bytes` | integer | the largest chunk this job takes (equals `limits.chunk_bytes`) |
 | `upload_offset` | integer | bytes received so far; `0` for a new job |
@@ -190,8 +211,9 @@ No request body (or an empty one). The server:
    `409 checksum_mismatch`;
 4. reads the file's header without decoding the audio: format by magic bytes and header (`FLAC`
    → `flac`; `WAV`, `WAVEX`, `RF64` → `wav`; `AIFF` → `aiff`, as `audio_io.ACCEPTED_HEADER_FORMATS`);
-   not one of them, not the declared `format`, or a channel count other than 1 or 2:
-   `415 unsupported_format`; no audio frames: `415 unsupported_format`;
+   not one of them, not the declared `format`, or a channel count other than 1 or 2 (8 for an
+   analysis of stems, 1 or 2 for an analysis of the mix): `415 unsupported_format`; no audio
+   frames: `415 unsupported_format`;
 5. `frames / sample_rate > max_seconds`: `422 too_long`;
 6. queues the job: `202`, shape `status`, `state` `queued`.
 
@@ -211,25 +233,30 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 | Field | Type | Meaning |
 |---|---|---|
 | `job` | string | the job id |
+| `kind` | string | `separate` or `analyze` (1.1) |
 | `state` | string | section 4 |
 | `stage` | string | short English text for display, e.g. `model 2/3 (mdx23c_drumsep_6stem)`; never parsed by the client |
 | `progress` | number | 0.0..1.0 of the separation, coarse (steps per checkpoint run); `0` until `running`, `1` when `done`. A hint, not a promise |
 | `queue_position` | integer or null | jobs ahead of this one; `0` when it runs or runs next; `null` in `uploading` and in the terminal states |
 | `upload_offset` | integer | bytes received (as `HEAD .../upload`) |
 | `audio_seconds` | number or null | length of the track from its header; `null` until `start` read it |
-| `model_set` | string | as created |
+| `model_set` | string or null | as created; `null` for an analysis |
 | `result` | object or null | only in `done` |
-| `result.stem_names` | array of string | the set's four stem names in bus order (`Separation.stem_names`) |
-| `result.files` | array | four entries, `n` = 1..4 in bus order |
+| `result.stem_names` | array of string or null | the set's four stem names in bus order (`Separation.stem_names`); `null` for an analysis |
+| `result.files` | array or null | four entries, `n` = 1..4 in bus order; `null` for an analysis |
 | `result.files[].n` | integer | the stem number in the download path |
 | `result.files[].name` | string | the stem name; matches `^[a-z]{1,16}$` (`transport._STEM_NAME`) |
 | `result.files[].bytes` | integer | size of the FLAC file |
 | `result.files[].sha256` | string | SHA-256 of the FLAC file, also its `ETag` |
-| `result.sample_rate` | integer | 44100 |
-| `result.gain` | number | the common factor all stems were lowered by (`audio_io.lower_to_avoid_clipping`); `1.0` = unchanged |
-| `result.gpu_seconds` | number | wall time of the separation, as `Separation.gpu_seconds` |
+| `result.sample_rate` | integer or null | 44100; `null` for an analysis |
+| `result.gain` | number or null | the common factor all stems were lowered by (`audio_io.lower_to_avoid_clipping`); `1.0` = unchanged; `null` for an analysis |
+| `result.gpu_seconds` | number | wall time of the separation (as `Separation.gpu_seconds`) or of the analysis |
 | `result.gpu` | string | device name, `""` if unknown (`Separation.gpu`) |
-| `result.residual_db` | number or null | mix vs sum of stems before lowering (`sumcheck.residual_db`); `null` when that is `-inf` (exact, or a silent mix) |
+| `result.residual_db` | number or null | mix vs sum of stems before lowering (`sumcheck.residual_db`); `null` when that is `-inf` (exact, or a silent mix), and for an analysis |
+| `result.analysis` | object or null | an analysis only (1.1); `null` for a separation |
+| `result.analysis.bytes` | integer | size of the body of `GET .../analysis` |
+| `result.analysis.sha256` | string | SHA-256 of that body, also its `ETag` |
+| `result.analysis.events` | integer | how many events it holds |
 | `error` | object or null | only in `failed` and `cancelled` |
 | `error.code` | string | a job error code (section 7.2) |
 | `error.message` | string | English, for display; no file names, no token |
@@ -238,8 +265,8 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 
 ### 3.8 `GET /v1/jobs/{job}/stems/{n}`
 
-`n` is 1, 2, 3 or 4 (anything else: `404 not_found`). Only in `done`; otherwise
-`409 wrong_state`. The file is a 24-bit FLAC, 44100 Hz, stereo, written with
+`n` is 1, 2, 3 or 4 (anything else: `404 not_found`). Only in `done` and only for a separation;
+otherwise `409 wrong_state`. The file is a 24-bit FLAC, 44100 Hz, stereo, written with
 `lower_to_avoid_clipping` and `write_stem_24bit` as the local pipeline does: no stem exceeds full
 scale.
 
@@ -267,6 +294,58 @@ A `queued` job is removed from the queue; a `running` job stops at the next chec
 boundary. Until the worker has stopped, a `GET` may still show the job with `state` `cancelled`;
 after that it is `404 unknown_job`. The client treats both as gone.
 
+### 3.10 Analyze jobs and `GET /v1/jobs/{job}/analysis` (1.1)
+
+An analysis is a job like a separation: `POST /v1/jobs` with `kind` `analyze`, the upload in
+chunks, `start`, polling, `DELETE`. Idempotency-Key: `<sha256>:analyze`. What is uploaded:
+
+- **the mix**: 1 or 2 channels, `stems` `null`. Beats come from the mix; the events from bands of
+  the mix stand in for the stems, and their confidence is scaled by 0.7.
+- **the four stems**: one file of 8 channels, each stem a stereo pair, in the order `stems`
+  names them. The names come from `/v1/info` `model_sets[].stems`; each of the four roles needs
+  exactly one: bass (`low` or `bass`), drums (`tops` or `drums`), music (`music` or `other`),
+  vocals (`vocals`). Beats come from the sum of the stems. This is how a set that was separated
+  earlier is analysed without separating it again.
+
+The worker runs Beat This! (beats and downbeats) and the A³ event rules; `stage` reads `beats`,
+`features`, `events`. When the job is `done`, `GET /v1/jobs/{job}/analysis` answers `200` with
+the result (`Content-Type: application/json; charset=utf-8`, `ETag: "<result.analysis.sha256>"`).
+Before `done`, or on a separation: `409 wrong_state`. Job errors are those of section 7.2; a
+result that breaks the shape below is `broken_output`.
+
+All times are seconds from the start of the uploaded audio; bars count from 0 at the first
+downbeat. Every event starts and ends on a downbeat: `start` is `downbeats[start_bar]`, `end` is
+`downbeats[end_bar]` (or the end of the last bar). Events are sorted by `start`; two events of
+one kind never overlap. Tunes reads events with `confidence` >= 0.5.
+
+<!-- shape: analysis -->
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | integer | `1` |
+| `analyzer` | object | what made the result |
+| `analyzer.name` | string | `a3-analyze` |
+| `analyzer.version` | string | `1` |
+| `analyzer.beats` | string | `beat-this` |
+| `analyzer.events` | string | `a3-features-1` |
+| `tempo` | object | |
+| `tempo.bpm` | number | 60 over the median beat interval; `0` without beats |
+| `tempo.confidence` | number | 0..1: share of beat intervals within 5 % of the median |
+| `beats` | array of number | beat times in seconds |
+| `downbeats` | array of number | downbeat times in seconds |
+| `events` | array | |
+| `events[].kind` | string | `build-up`, `roll`, `drop` or `breakdown` |
+| `events[].start` | number | seconds, on a downbeat |
+| `events[].end` | number | seconds, on a downbeat |
+| `events[].start_bar` | integer | 0-based bar |
+| `events[].end_bar` | integer | first bar after the event |
+| `events[].confidence` | number | 0..1, the formulas in `analysis/events.py` |
+| `events[].evidence` | object | free-form: names to numbers or lists of numbers, for debugging; never read by client logic |
+| `cues` | array | cue points; empty until a cue model is wired in. A reader MUST accept it absent |
+| `cues[].time` | number | seconds |
+| `cues[].bar` | integer | 0-based bar |
+| `cues[].kind` | string | `cue` |
+| `cues[].confidence` | number | 0..1 |
+
 ## 4. Job states
 
 <!-- states -->
@@ -290,6 +369,8 @@ done / failed / cancelled --(result_ttl_seconds, DELETE)--> deleted (404)
 - **Upload**: the track file as it is (FLAC, WAV, AIFF; mono or stereo; any sample rate
   libsndfile reads; float WAV allowed). The client does not re-encode: the bytes it hashes are
   the bytes the server checks. The server decodes with `transport.decode_upload` (soundfile).
+- **Analysis upload** (1.1): the mix as above, or the four stems as one file of 8 channels in
+  the same formats (section 3.10).
 - **Stems**: four 24-bit FLAC files, 44100 Hz, stereo, in the bus order of the set's stem names.
   The download file name is `"<n> - <name>.flac"` (e.g. `1 - low.flac`).
 - Stem names per set come from the registry: sets of type `SpatialSet` use
@@ -299,11 +380,12 @@ done / failed / cancelled --(result_ttl_seconds, DELETE)--> deleted (404)
 ## 6. Idempotency
 
 - `Idempotency-Key: <sha256>:<model_set>` on `POST /v1/jobs`, where both parts are the body's
-  values. Missing, or not equal to the body's values: `400 bad_request`.
+  values (`<sha256>:analyze` for an analysis). Missing, or not equal to the body's values:
+  `400 bad_request`.
 - While a job with that key exists and is `uploading`, `queued`, `running` or `done`, the same
   request returns that job with `200` (a client that lost the `201` does not pay twice; a track
   separated within `result_ttl_seconds` is downloaded again without a new run).
-- Same key, but a different `bytes` or `format`: `409 wrong_state`.
+- Same key, but a different `bytes`, `format` or `stems`: `409 wrong_state`.
 - A job in `failed` or `cancelled` does not hold its key: the same request creates a new job
   (`201`).
 - `PUT` of a chunk that already arrived is accepted and ignored (section 3.4, rule 5). `start` on
@@ -477,3 +559,15 @@ under `exchanges` with the `api` version beside it. An exchange:
 - `limits` gains `channels`, `upload_idle_seconds`, `job_timeout_seconds`,
   `max_queued_jobs`; the status gains `upload_offset`.
 - `POST /v1/warm` (plan section B) is left out of v1 (section 10).
+
+## 13. Changes
+
+### 1.1 (2026-12-17)
+
+- The analyze job (section 3.10): `kind` and `stems` in `create_job_request`; `kind` in `job` and
+  `status`; `result.analysis` in `status`; `analyzers` in `info`; the endpoint
+  `GET /v1/jobs/{job}/analysis` with shape `analysis`; `transcript-analyze.json` and
+  `analysis.json` among the fixtures.
+- For an analysis, `model_set` and the separation-only fields of `result` are `null`. A 1.0
+  client never creates an analysis, so it never sees them `null`.
+- A 1.0 client sends no `kind` and no `stems` and gets a separation, as before.

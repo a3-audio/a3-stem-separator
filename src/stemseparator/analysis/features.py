@@ -50,8 +50,9 @@ def _power_blocks(signal: np.ndarray, size: int, hop: int):
     padded = np.pad(signal, (size // 2, size // 2))
     count = max(1, 1 + (len(padded) - size) // hop)
     window = np.hanning(size)
+    all_frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop]
     for first in range(0, count, _BLOCK_FRAMES):
-        frames = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop][first:first + _BLOCK_FRAMES]
+        frames = all_frames[first:first + _BLOCK_FRAMES]
         yield first, np.abs(np.fft.rfft(frames * window, axis=1)) ** 2
 
 
@@ -78,7 +79,8 @@ def frame_features(signal: np.ndarray, sample_rate: int) -> FrameFeatures:
         total = power.sum(axis=1)
         parts["low"].append(power[:, low].mean(axis=1))
         parts["total"].append(power.mean(axis=1))
-        parts["centroid"].append(np.where(total > _EPS, power @ freqs / np.maximum(total, _EPS), 0.0))
+        centroid = power @ freqs / np.maximum(total, _EPS)
+        parts["centroid"].append(np.where(total > _EPS, centroid, 0.0))
         roll_magnitude = np.sqrt(power[:, roll])
         rises = np.maximum(np.diff(np.vstack([previous, roll_magnitude]), axis=0), 0.0).sum(axis=1)
         parts["flux"].append(rises)

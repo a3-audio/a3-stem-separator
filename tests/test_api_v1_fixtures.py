@@ -72,6 +72,14 @@ def doc_shapes() -> dict[str, dict[str, set[str]]]:
     return shapes
 
 
+def doc_free_form() -> set[tuple[str, str]]:
+    """(shape, field) whose content the document leaves open ("free-form"): not checked below."""
+    text = doc_text()
+    return {(name, _code(row[0]))
+            for name in re.findall(r"<!-- shape: (\w+) -->", text)
+            for row in _table_after(text, f"shape: {name}") if row[2].startswith("free-form")}
+
+
 def doc_codes(kind: str) -> dict[str, tuple[int | None, str]]:
     """code -> (HTTP status or None, transient as written: yes/no/either)."""
     codes = {}
@@ -152,15 +160,20 @@ def _parent(path: str) -> str:
 
 
 class ShapeChecker:
-    def __init__(self, test: unittest.TestCase, shapes):
+    def __init__(self, test: unittest.TestCase, shapes, free_form=frozenset()):
         self.test = test
         self.shapes = shapes
+        self.free_form = free_form
 
     def check(self, label: str, shape: str, body) -> None:
         self.test.assertIn(shape, self.shapes, f"{label}: shape {shape} not in the document")
         fields = self.shapes[shape]
         found: dict[str, list] = {}
         _paths(body, "", found)
+        open_fields = [field for name, field in self.free_form if name == shape]
+        found = {path: values for path, values in found.items()
+                 if not any(path.startswith(f"{field}.") for field in open_fields)}
+        self._open = set(open_fields)
         extra = set(found) - set(fields)
         self.test.assertEqual(extra, set(), f"{label}: fields the document does not name")
         for path, values in found.items():
@@ -175,6 +188,8 @@ class ShapeChecker:
                 self._check_complete(label, item, f"{prefix}[]", fields)
             return
         if not isinstance(value, dict):
+            return
+        if prefix in self._open:
             return
         expected = {p.rsplit(".", 1)[-1] for p in fields if _parent(p) == prefix}
         self.test.assertEqual(set(value), expected, f"{label}: fields of {prefix or 'body'}")
@@ -204,11 +219,14 @@ class FixturesParseTest(unittest.TestCase):
 
 class ShapesTest(unittest.TestCase):
     def setUp(self):
-        self.checker = ShapeChecker(self, doc_shapes())
+        self.checker = ShapeChecker(self, doc_shapes(), doc_free_form())
 
     def test_document_names_the_shapes(self):
-        self.assertEqual(set(doc_shapes()),
-                         {"health", "info", "create_job_request", "job", "status", "error"})
+        self.assertEqual(set(doc_shapes()), {"health", "info", "create_job_request", "job",
+                                             "status", "error", "analysis"})
+
+    def test_only_evidence_is_free_form(self):
+        self.assertEqual(doc_free_form(), {("analysis", "events[].evidence")})
 
     def test_every_json_body_has_exactly_the_documented_fields(self):
         for label, pair in exchanges():
@@ -306,8 +324,9 @@ class EndpointsTest(unittest.TestCase):
             matches = [p for m, p in endpoints if m == request["method"] and p.match(request["path"])]
             self.assertTrue(matches, f"{label}: {request['method']} {request['path']}")
 
-    def test_every_documented_endpoint_appears_in_the_transcript(self):
-        transcript = load_json(EXAMPLES / "transcript.json")["exchanges"]
+    def test_every_documented_endpoint_appears_in_a_transcript(self):
+        transcript = [exchange for path in sorted(EXAMPLES.glob("transcript*.json"))
+                      for exchange in load_json(path)["exchanges"]]
         for method, pattern in doc_endpoints():
             hits = [x for x in transcript
                     if x["request"]["method"] == method and pattern.match(x["request"]["path"])]
@@ -336,8 +355,8 @@ class VersionTest(unittest.TestCase):
         major, minor = doc_version()
         info = load_json(EXAMPLES / "info.json")["response"]["json"]
         self.assertEqual((info["api"]["major"], info["api"]["minor"]), (major, minor))
-        transcript = load_json(EXAMPLES / "transcript.json")
-        self.assertEqual(transcript["api"], {"major": major, "minor": minor})
+        for path in sorted(EXAMPLES.glob("transcript*.json")):
+            self.assertEqual(load_json(path)["api"], {"major": major, "minor": minor}, path.name)
         for label, pair in exchanges():
             body = pair["response"].get("json", {})
             if pair["response"].get("shape") == "info":

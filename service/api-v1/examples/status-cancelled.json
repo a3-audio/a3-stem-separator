@@ -15,6 +15,7 @@
     "shape": "status",
     "json": {
       "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "kind": "separate",
       "state": "cancelled",
       "stage": "cancelled",
       "progress": 0.33,

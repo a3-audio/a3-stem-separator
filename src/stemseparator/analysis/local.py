@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The analyzer the service's worker calls: Beat This! on this machine's GPU (or CPU), then the
+event rules on the CPU. torch is imported on the first job, not before."""
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+import numpy as np
+
+from stemseparator.analysis import analyze as analysis
+from stemseparator.analysis import beats
+from stemseparator.local_separator import DEVICE_KINDS, Probe, probe_machine
+
+NAME = analysis.ANALYZER["name"]
+VERSION = analysis.ANALYZER["version"]
+INPUTS = ("mix", "stems")
+
+
+@dataclass(frozen=True)
+class Analysis:
+    result: dict  # the schema-1 JSON
+    seconds: float  # wall time of the analysis
+    device: str  # e.g. NVIDIA A10; "cpu" on the CPU
+
+
+def describe() -> dict:
+    """The entry of GET /v1/info `analyzers`."""
+    return {"name": NAME, "version": VERSION, "beats": analysis.ANALYZER["beats"],
+            "events": analysis.ANALYZER["events"], "inputs": list(INPUTS),
+            "weights_ready": beats.weights_ready(),
+            "models": [{"name": beats.NAME, "licence": beats.LICENCE}]}
+
+
+class LocalAnalyzer:
+    def __init__(self, device: str = "auto", probe: Callable[[], Probe] = probe_machine,
+                 make_tracker: Callable[[str], Callable] = beats.BeatThisTracker,
+                 cue_detector: analysis.CueDetector = analysis.no_cues):
+        if device not in DEVICE_KINDS:
+            raise ValueError(f"device must be one of {', '.join(DEVICE_KINDS)}, not {device!r}")
+        self._requested = device
+        self._probe = probe
+        self._make_tracker = make_tracker
+        self._cue_detector = cue_detector
+        self._tracker = None
+        self._device_name = ""
+
+    def _ensure_tracker(self) -> None:
+        if self._tracker is not None:
+            return
+        found = self._probe()
+        cuda = found.cuda and self._requested != "cpu"
+        self._device_name = found.gpu_name if cuda else "cpu"
+        self._tracker = self._make_tracker("cuda" if cuda else "cpu")
+
+    def analyze(self, audio: np.ndarray, sample_rate: int, stem_names,
+                on_stage: analysis.StageFn = lambda text, progress: None) -> Analysis:
+        started = time.monotonic()
+        self._ensure_tracker()
+        result = analysis.analyze(audio, sample_rate, stem_names, self._tracker,
+                                  cue_detector=self._cue_detector, on_stage=on_stage)
+        return Analysis(result, time.monotonic() - started, self._device_name)

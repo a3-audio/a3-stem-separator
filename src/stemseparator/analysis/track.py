@@ -70,6 +70,7 @@ def measure(roles: dict[str, np.ndarray | None], sample_rate: int, beats: np.nda
             downbeats: np.ndarray, duration: float) -> TrackFeatures:
     downbeats = np.asarray(downbeats, dtype=np.float64)
     beats = np.asarray(beats, dtype=np.float64)
+    downbeats, beats = downbeats[downbeats < duration], beats[beats < duration]
     if len(downbeats):
         beats = beats[beats >= downbeats[0] - 0.02]
     bar_edges = fx.interval_edges(downbeats, duration)

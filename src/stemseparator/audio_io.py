@@ -80,11 +80,14 @@ def _read_header(path: Path):
         raise UndecodableError(f"cannot be decoded: {error}") from error
 
 
-def _check_header(info) -> None:
+def _check_header(info, channels: tuple[int, ...] = (1, 2)) -> None:
     if info.format not in ACCEPTED_HEADER_FORMATS:
         raise UndecodableError(unsupported_format_message(info.format))
-    if info.channels not in (1, 2):
-        raise UndecodableError(f"{info.channels} channels: only mono or stereo is supported")
+    if info.channels not in channels:
+        if channels == (1, 2):
+            raise UndecodableError(f"{info.channels} channels: only mono or stereo is supported")
+        raise UndecodableError(f"{info.channels} channels: expected "
+                               f"{' or '.join(str(count) for count in channels)}")
     if info.frames == 0:
         raise UndecodableError("no audio")
 
@@ -151,12 +154,13 @@ def read_tags(path: Path) -> Tags:
     )
 
 
-def read_info(path: Path):
-    """The header (soundfile's info) alone, with the same refusals as read_track."""
+def read_info(path: Path, channels: tuple[int, ...] = (1, 2)):
+    """The header (soundfile's info) alone, with the same refusals as read_track; `channels` are
+    the channel counts taken (the analyze job takes four stereo stems as eight)."""
     path = Path(path)
     _check_suffix(path)
     info = _read_header(path)
-    _check_header(info)
+    _check_header(info, channels)
     return info
 
 

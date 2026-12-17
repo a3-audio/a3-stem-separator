@@ -232,7 +232,7 @@ class Harness:
     def __init__(self, test, separator=None, limits=None, token: str | None = TOKEN,
                  ready: bool = True, clock=None, worker: bool = True, free_bytes=None,
                  decode=None, weights: tuple[str, ...] = ("space4",),
-                 data_root: Path | None = None):
+                 data_root: Path | None = None, analyzer=None):
         from unittest import mock
 
         from stemseparator.local_separator import DeviceInfo
@@ -254,6 +254,8 @@ class Harness:
         self.separator = separator or HeldSeparator()
         self.data_root = data_root or self.folder.path / "data"
         options = {"decode": decode} if decode else {}
+        if analyzer is not None:
+            options["analyzer"] = analyzer
         self.store = JobStore(self.data_root, self.separator, self.limits, clock=self.clock,
                               free_bytes=free_bytes or (lambda: 1 << 40), **options)
         if ready:

@@ -9,6 +9,7 @@ fixture's sizes) and `gain` (to 6 places). Everything else, times included, is c
 the server runs on a clock that starts at the fixtures' 2026-11-30T20:00:00Z.
 """
 import copy
+import io
 import json
 import re
 import socket
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import soundfile as sf
 
 from stemseparator.audio_io import HEADROOM_PEAK
 from stemseparator.remote.separate_local import WeightsDownloadFailed
@@ -25,6 +27,7 @@ from stemseparator.service import jobs
 from stemseparator.service.jobs import Limits
 from tests.service_support import (
     TOKEN, Harness, HeldSeparator, noise_stems, padded_flac, sha256, silent_flac)
+from tests.test_service_analyze import FakeAnalyzer
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "service" / "api-v1" / "examples"
 FIXTURE_JOB = "j_7283f147d60d7eff2ad40e9c7bc915fb"
@@ -341,6 +344,45 @@ class SimpleExamplesTest(ExampleTestCase):
         separator.gate(1).opened.set()
         harness.wait_idle()
         self.assertEqual(harness.request("GET", f"/v1/jobs/{job}")[0], 404)
+
+
+ANALYZE_JOB = "j_" + sha256(b"analyze-job")[:32]
+ANALYZE_UPLOAD_SHA = sha256(b"analyze-upload")
+
+
+def analyze_upload() -> bytes:
+    """8 s of silence as eight channels (four stereo stems), the fixtures' 2,872-byte FLAC."""
+    buffer = io.BytesIO()
+    sf.write(buffer, np.zeros((44100 * 8, 8), dtype=np.float32), 44100, format="FLAC",
+             subtype="PCM_16")
+    return buffer.getvalue()
+
+
+class AnalyzeTranscriptTest(ExampleTestCase):
+    """transcript-analyze.json (API 1.1) replayed; the analyzer returns analysis.json's body."""
+
+    def test_replay(self):
+        transcript = load("transcript-analyze.json")
+        expected_analysis = load("analysis.json")["response"]["json"]
+        harness = self.server(analyzer=FakeAnalyzer(expected_analysis))
+        self.binding.strings[ANALYZE_UPLOAD_SHA] = sha256(analyze_upload())
+        for index, exchange in enumerate(transcript["exchanges"]):
+            label = f"transcript-analyze #{index}: {exchange['description']}"
+            request, expected = exchange["request"], exchange["response"]
+            if request["path"].endswith("/start"):
+                harness.clock.set("2026-11-30T20:00:30Z")
+            actual = self.send(request)
+            if request["path"] == "/v1/jobs":
+                self.binding.bind_job(ANALYZE_JOB, json.loads(actual[2])["job"])
+            if request["path"].endswith("/start"):
+                harness.wait_idle()
+            self.check(label, expected, actual)
+        self.assertEqual(load("analysis.json"), transcript["exchanges"][4])
+
+    def request_body(self, request, headers) -> bytes:
+        data = analyze_upload()
+        self.assertEqual(len(data), request["binary"]["bytes"])
+        return data
 
 
 OutOfMemoryError = type("OutOfMemoryError", (RuntimeError,), {})

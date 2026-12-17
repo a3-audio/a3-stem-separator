@@ -153,3 +153,41 @@ class ValidateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalAnalyzerTest(unittest.TestCase):
+    def probe(self, cuda: bool):
+        from stemseparator.local_separator import Probe
+        return lambda: Probe(True, True, cuda, "NVIDIA L4" if cuda else "", 24 if cuda else None)
+
+    def run_with(self, requested: str, cuda: bool):
+        from stemseparator.analysis.local import LocalAnalyzer
+        made = []
+
+        def make_tracker(device):
+            made.append(device)
+            return grid_tracker()
+
+        analyzer = LocalAnalyzer(requested, probe=self.probe(cuda), make_tracker=make_tracker)
+        mix = sum(signals.make_stems().values())[: signals.SAMPLE_RATE * 8]
+        done = analyzer.analyze(mix[:, None], signals.SAMPLE_RATE, None)
+        analyzer.analyze(mix[:, None], signals.SAMPLE_RATE, None)
+        return made, done
+
+    def test_auto_takes_the_gpu_and_loads_the_tracker_once(self):
+        made, done = self.run_with("auto", cuda=True)
+        self.assertEqual(made, ["cuda"])
+        self.assertEqual(done.device, "NVIDIA L4")
+        self.assertGreaterEqual(done.seconds, 0.0)
+        analyze.validate_result(done.result)
+
+    def test_cpu_when_asked_or_without_a_gpu(self):
+        self.assertEqual(self.run_with("cpu", cuda=True)[0], ["cpu"])
+        made, done = self.run_with("auto", cuda=False)
+        self.assertEqual((made, done.device), (["cpu"], "cpu"))
+
+    def test_info_entry_names_the_model_and_its_licence(self):
+        from stemseparator.analysis.local import describe
+        entry = describe()
+        self.assertEqual((entry["name"], entry["inputs"]), ("a3-analyze", ["mix", "stems"]))
+        self.assertEqual(entry["models"][0]["name"], "beat-this-final0")

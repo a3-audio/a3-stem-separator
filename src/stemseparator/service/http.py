@@ -5,6 +5,7 @@
 Routing, auth, bodies and ranges live here; everything about jobs is in jobs.py. No log line
 carries a header: the token travels in one, and file names never reach this server at all.
 """
+import hashlib
 import hmac
 import json
 import logging
@@ -35,6 +36,7 @@ ROUTES = (
     (re.compile(rf"^/v1/jobs/{_JOB}/upload$"), {"PUT": "upload", "HEAD": "upload_offset"}),
     (re.compile(rf"^/v1/jobs/{_JOB}/start$"), {"POST": "start_job"}),
     (re.compile(rf"^/v1/jobs/{_JOB}/stems/(?P<n>[1-4])$"), {"GET": "stem"}),
+    (re.compile(rf"^/v1/jobs/{_JOB}/analysis$"), {"GET": "analysis"}),
 )
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 UNSATISFIABLE = "unsatisfiable"
@@ -288,6 +290,17 @@ class ServiceHandler(BaseHTTPRequestHandler):
             raise unknown_job() from None  # deleted or expired since the lookup
         with file:
             self._send_stem(stem, int(n), file)
+
+    def _analysis(self, job: str) -> None:
+        path = self.app.store.analysis(job)
+        try:
+            data = path.read_bytes()
+        except FileNotFoundError:
+            raise unknown_job() from None  # deleted or expired since the lookup
+        # The file is already the JSON body; sent as it is, so its ETag is its SHA-256.
+        self._begin_response(200, {"Content-Type": JSON_TYPE, "Content-Length": str(len(data)),
+                                   "ETag": f'"{hashlib.sha256(data).hexdigest()}"'})
+        self.wfile.write(data)
 
     def _send_stem(self, stem, n: int, file) -> None:
         headers = {"Content-Type": "audio/flac", "Accept-Ranges": "bytes",

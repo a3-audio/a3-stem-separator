@@ -188,3 +188,14 @@ class GeneratedTrackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GridBeyondTheAudioTest(unittest.TestCase):
+    def test_beats_after_the_end_are_left_out(self):
+        stems = {name: audio[: signals.SAMPLE_RATE * 8]
+                 for name, audio in signals.make_stems().items()}
+        beats, downbeats = signals.beat_grid()
+        features = track.measure(track.roles_from_stems(stems), signals.SAMPLE_RATE, beats,
+                                 downbeats, 8.0)
+        self.assertEqual(features.bars, 4)
+        self.assertEqual(len(features.beat_edges), 17)

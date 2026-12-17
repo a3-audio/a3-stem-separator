@@ -2,7 +2,7 @@
   "description": "One space4 job from info to delete: the client loses the 201 once and a chunk once, and downloads the stems in pieces of chunk_bytes. Binary bodies are described by size, not included. Hashes are placeholders (SHA-256 of fixed labels), not of real audio.",
   "api": {
     "major": 1,
-    "minor": 0
+    "minor": 1
   },
   "exchanges": [
     {
@@ -41,7 +41,7 @@
         "json": {
           "api": {
             "major": 1,
-            "minor": 0
+            "minor": 1
           },
           "image": {
             "version": "03.4",
@@ -239,6 +239,25 @@
               ]
             }
           ],
+          "analyzers": [
+            {
+              "name": "a3-analyze",
+              "version": "1",
+              "beats": "beat-this",
+              "events": "a3-features-1",
+              "inputs": [
+                "mix",
+                "stems"
+              ],
+              "weights_ready": false,
+              "models": [
+                {
+                  "name": "beat-this-final0",
+                  "licence": "MIT (beat-this 1.1.0 code and the published final0 weights, CPJKU)"
+                }
+              ]
+            }
+          ],
           "limits": {
             "max_seconds": 1200.0,
             "max_upload_bytes": 536870912,
@@ -277,10 +296,12 @@
         },
         "shape": "create_job_request",
         "json": {
+          "kind": "separate",
           "model_set": "space4",
           "bytes": 75000000,
           "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
-          "format": "flac"
+          "format": "flac",
+          "stems": null
         }
       },
       "response": {
@@ -292,6 +313,7 @@
         "shape": "job",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "uploading",
           "chunk_bytes": 33554432,
           "upload_offset": 0,
@@ -311,10 +333,12 @@
         },
         "shape": "create_job_request",
         "json": {
+          "kind": "separate",
           "model_set": "space4",
           "bytes": 75000000,
           "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
-          "format": "flac"
+          "format": "flac",
+          "stems": null
         }
       },
       "response": {
@@ -326,6 +350,7 @@
         "shape": "job",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "uploading",
           "chunk_bytes": 33554432,
           "upload_offset": 0,
@@ -457,6 +482,7 @@
         "shape": "status",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "queued",
           "stage": "queued",
           "progress": 0.0,
@@ -487,6 +513,7 @@
         "shape": "status",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "running",
           "stage": "model 1/3 (scnet_xl_ihf)",
           "progress": 0.0,
@@ -517,6 +544,7 @@
         "shape": "status",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "running",
           "stage": "model 2/3 (mdx23c_drumsep_6stem)",
           "progress": 0.33,
@@ -547,6 +575,7 @@
         "shape": "status",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "running",
           "stage": "model 3/3 (mel_roformer_kj_vocals)",
           "progress": 0.67,
@@ -577,6 +606,7 @@
         "shape": "status",
         "json": {
           "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+          "kind": "separate",
           "state": "done",
           "stage": "done",
           "progress": 1.0,
@@ -621,7 +651,8 @@
             "gain": 0.8912509381337456,
             "gpu_seconds": 571.3,
             "gpu": "NVIDIA A10",
-            "residual_db": -112.4
+            "residual_db": -112.4,
+            "analysis": null
           },
           "error": null,
           "expires_at": "2026-11-30T21:23:40Z"

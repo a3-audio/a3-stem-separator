@@ -15,6 +15,7 @@
     "shape": "status",
     "json": {
       "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "kind": "separate",
       "state": "queued",
       "stage": "queued",
       "progress": 0.0,

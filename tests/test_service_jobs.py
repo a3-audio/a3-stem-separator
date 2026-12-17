@@ -120,7 +120,8 @@ class CreateTest(StoreTestCase):
         job, created = self.store.create(request_for(wav_bytes()))
         self.assertTrue(created)
         self.assertRegex(job["job"], r"^j_[0-9a-f]{32}$")
-        self.assertEqual(job, {"job": job["job"], "state": "uploading", "chunk_bytes": 4096,
+        self.assertEqual(job, {"job": job["job"], "kind": "separate", "state": "uploading",
+                               "chunk_bytes": 4096,
                                "upload_offset": 0, "expires_at": "2026-11-30T20:10:00Z"})
 
     def test_the_job_folder_is_private(self):
@@ -295,7 +296,7 @@ class StartTest(StoreTestCase):
         job = self.created(data)
         status = self.store.start(job)
         self.assertEqual(status, {
-            "job": job, "state": "queued", "stage": "queued", "progress": 0.0,
+            "job": job, "kind": "separate", "state": "queued", "stage": "queued", "progress": 0.0,
             "queue_position": 0, "upload_offset": len(data), "audio_seconds": 0.5,
             "model_set": "space4", "result": None, "error": None, "expires_at": None})
 

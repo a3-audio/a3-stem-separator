@@ -15,6 +15,7 @@
     "shape": "status",
     "json": {
       "job": "j_7283f147d60d7eff2ad40e9c7bc915fb",
+      "kind": "separate",
       "state": "failed",
       "stage": "model 2/3 (mdx23c_drumsep_6stem)",
       "progress": 0.0,

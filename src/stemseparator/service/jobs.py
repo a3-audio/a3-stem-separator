@@ -23,9 +23,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import json
+
 import numpy as np
 
 from stemseparator import audio_io, transport
+from stemseparator.analysis.analyze import validate_result
+from stemseparator.analysis.track import ROLE_OF_STEM, ROLES
 from stemseparator.audio_io import (
     UndecodableError, lower_to_avoid_clipping, unsupported_format_message, write_stem_24bit)
 from stemseparator.pipeline import MAX_SECONDS, OUTPUT_SAMPLE_RATE
@@ -38,6 +42,10 @@ log = logging.getLogger("stemseparator.service")
 UPLOADING, QUEUED, RUNNING, DONE, FAILED, CANCELLED = (
     "uploading", "queued", "running", "done", "failed", "cancelled")
 TERMINAL = (DONE, FAILED, CANCELLED)
+SEPARATE, ANALYZE = "separate", "analyze"
+KINDS = (SEPARATE, ANALYZE)
+MIX_CHANNELS = (1, 2)
+STEM_UPLOAD_CHANNELS = (8,)  # four stereo stems, side by side, for the analyze job
 FORMATS = ("flac", "wav", "aiff")
 _HEADER_FORMATS = {"FLAC": "flac", "WAV": "wav", "WAVEX": "wav", "RF64": "wav", "AIFF": "aiff"}
 STEM_COUNT = 4
@@ -127,31 +135,63 @@ def _field(body: dict, name: str, kind: type, word: str):
     return value
 
 
+def _stem_names(value) -> tuple[str, ...] | None:
+    """None (the upload is the mix) or four names, one per role, in channel-pair order."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        raise bad_request("'stems' must be null or a list of four stem names")
+    roles = [ROLE_OF_STEM.get(name) for name in value]
+    if len(value) != len(ROLES) or sorted(map(str, roles)) != sorted(ROLES):
+        raise bad_request(f"'stems' must name one stem for each of {', '.join(ROLES)} "
+                          f"(names: {', '.join(ROLE_OF_STEM)})")
+    return tuple(value)
+
+
 @dataclass(frozen=True)
 class CreateRequest:
-    model_set: str
+    model_set: str | None  # None for an analysis
     bytes: int
     sha256: str
     format: str
+    kind: str = SEPARATE
+    stems: tuple[str, ...] | None = None  # an analysis of stems: their names, in channel order
 
     @property
     def key(self) -> str:
-        return f"{self.sha256}:{self.model_set}"
+        return f"{self.sha256}:{ANALYZE if self.kind == ANALYZE else self.model_set}"
+
+    @property
+    def channels(self) -> tuple[int, ...]:
+        return STEM_UPLOAD_CHANNELS if self.stems is not None else MIX_CHANNELS
 
     @classmethod
     def parse(cls, body, key: str | None) -> "CreateRequest":
         if not isinstance(body, dict):
             raise bad_request("the body is not a JSON object")
-        request = cls(model_set=_field(body, "model_set", str, "a string"),
+        kind = body.get("kind") or SEPARATE  # absent or null: a v1.0 client separates
+        if kind not in KINDS:
+            raise bad_request(f"'kind' must be one of {', '.join(KINDS)}")
+        if kind == ANALYZE:
+            if body.get("model_set") is not None:
+                raise bad_request("an analysis takes no 'model_set'")
+            model_set, stems = None, _stem_names(body.get("stems"))
+        else:
+            if body.get("stems") is not None:
+                raise bad_request("'stems' belongs to an analysis")
+            model_set, stems = _field(body, "model_set", str, "a string"), None
+        request = cls(model_set=model_set,
                       bytes=_field(body, "bytes", int, "an integer"),
                       sha256=_field(body, "sha256", str, "a string"),
-                      format=_field(body, "format", str, "a string"))
+                      format=_field(body, "format", str, "a string"),
+                      kind=kind, stems=stems)
         if request.bytes < 1:
             raise bad_request("'bytes' must be at least 1")
         if not _SHA256.match(request.sha256):
             raise bad_request("'sha256' must be 64 lower-case hex digits")
         if key != request.key:
-            raise bad_request("Idempotency-Key must be <sha256>:<model_set> of this body")
+            raise bad_request("Idempotency-Key must be <sha256>:<model_set> of this body "
+                              "(<sha256>:analyze for an analysis)")
         return request
 
 
@@ -167,12 +207,14 @@ class StemFile:
 class Job:
     id: str
     key: str
-    model_set: str
+    model_set: str | None
     size: int
     sha256: str
     format: str
     folder: Path
     touched: float
+    kind: str = SEPARATE
+    stems: tuple[str, ...] | None = None
     state: str = UPLOADING
     stage: str = "uploading"
     progress: float = 0.0
@@ -191,6 +233,14 @@ class Job:
 
     def stem_path(self, n: int) -> Path:
         return self.folder / f"{n}.flac"
+
+    @property
+    def analysis_path(self) -> Path:
+        return self.folder / "analysis.json"
+
+    @property
+    def channels(self) -> tuple[int, ...]:
+        return STEM_UPLOAD_CHANNELS if self.stems is not None else MIX_CHANNELS
 
 
 def rfc3339(seconds: float) -> str:
@@ -294,13 +344,15 @@ class JobStore:
     def __init__(self, data_root: Path, separator, limits: Limits = Limits(),
                  clock: Callable[[], float] = time.time,
                  free_bytes: Callable[[], int] | None = None,
-                 decode: Callable[[Path], tuple[np.ndarray, int]] = audio_io.decode_audio):
+                 decode: Callable[[Path], tuple[np.ndarray, int]] = audio_io.decode_audio,
+                 analyzer=None):
         data_root = Path(data_root)
         data_root.mkdir(parents=True, exist_ok=True)
         # mkdtemp: a fresh folder, mode 0700, for this process alone.
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX, dir=data_root))
         self.limits = limits
         self._separator = separator
+        self._analyzer = analyzer  # None: this server takes no analyze jobs
         self._clock = clock
         self._free_bytes = free_bytes or (lambda: shutil.disk_usage(self.root).free)
         self._decode = decode
@@ -352,7 +404,8 @@ class JobStore:
             self._check_create_limits(request)
             existing = self._jobs.get(self._keys.get(request.key, ""))
             if existing is not None:
-                if (existing.size, existing.format) != (request.bytes, request.format):
+                if ((existing.size, existing.format, existing.stems)
+                        != (request.bytes, request.format, request.stems)):
                     raise wrong_state("this Idempotency-Key names a job with another body")
                 return self._job_body(existing), False
             self._check_capacity(request)
@@ -418,10 +471,21 @@ class JobStore:
             raise not_found()
         with self._session():
             job = self._job(job_id)
+            if job.kind == ANALYZE:
+                raise wrong_state("the job is an analysis: it has no stems")
             if job.state != DONE:
                 raise wrong_state(f"the job is {job.state}, not done")
             item = job.result["files"][n - 1]
             return StemFile(job.stem_path(n), item["name"], item["bytes"], item["sha256"])
+
+    def analysis(self, job_id: str) -> Path:
+        with self._session():
+            job = self._job(job_id)
+            if job.kind != ANALYZE:
+                raise wrong_state("the job is a separation, not an analysis")
+            if job.state != DONE:
+                raise wrong_state(f"the job is {job.state}, not done")
+            return job.analysis_path
 
     def delete(self, job_id: str) -> None:
         with self._session():
@@ -440,12 +504,14 @@ class JobStore:
     # -- checks
 
     def _check_create_limits(self, request: CreateRequest) -> None:
+        if request.kind == ANALYZE and self._analyzer is None:
+            raise bad_request("this server does not run analyze jobs")
         if request.bytes > self.limits.max_upload_bytes:
             raise ApiError(413, "too_large",
                            f"the track is larger than {self.limits.max_upload_bytes} bytes")
         if request.format not in FORMATS:
             raise unsupported_format(unsupported_format_message(request.format.upper()))
-        if request.model_set not in MODEL_SETS:
+        if request.kind == SEPARATE and request.model_set not in MODEL_SETS:
             raise ApiError(422, "unknown_model_set", f"unknown model set '{request.model_set}'")
 
     def _check_capacity(self, request: CreateRequest) -> None:
@@ -490,7 +556,7 @@ class JobStore:
             raise ApiError(409, "checksum_mismatch",
                            "the uploaded bytes do not match the SHA-256 given at creation", True)
         try:
-            info = audio_io.read_info(job.upload_path)
+            info = audio_io.read_info(job.upload_path, job.channels)
         except UndecodableError as error:
             message = str(error)
             if message.startswith(_PATH_BEARING):
@@ -550,7 +616,8 @@ class JobStore:
         folder = self.root / job_id
         folder.mkdir(mode=0o700)
         job = Job(job_id, request.key, request.model_set, request.bytes, request.sha256,
-                  request.format, folder, touched=self._clock())
+                  request.format, folder, touched=self._clock(), kind=request.kind,
+                  stems=request.stems)
         os.close(os.open(job.upload_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         self._jobs[job_id] = job
         self._keys[job.key] = job_id
@@ -599,11 +666,12 @@ class JobStore:
         return None
 
     def _job_body(self, job: Job) -> dict:
-        return {"job": job.id, "state": job.state, "chunk_bytes": self.limits.chunk_bytes,
+        return {"job": job.id, "kind": job.kind, "state": job.state,
+                "chunk_bytes": self.limits.chunk_bytes,
                 "upload_offset": job.offset, "expires_at": self._expires_at(job)}
 
     def _status(self, job: Job) -> dict:
-        return {"job": job.id, "state": job.state, "stage": job.stage,
+        return {"job": job.id, "kind": job.kind, "state": job.state, "stage": job.stage,
                 "progress": float(job.progress), "queue_position": self._queue_position(job),
                 "upload_offset": job.offset, "audio_seconds": job.audio_seconds,
                 "model_set": job.model_set, "result": job.result, "error": job.error,
@@ -642,6 +710,8 @@ class JobStore:
         except Exception:
             raise JobFailure("undecodable", "the audio cannot be decoded", False) from None
         self._still_running(job)
+        if job.kind == ANALYZE:
+            return self._analyze(job, audio, sample_rate)
         separation = self._separator.separate(audio, sample_rate, job.model_set,
                                               on_stage=self._stage_reporter(job))
         del audio
@@ -651,6 +721,22 @@ class JobStore:
         result = self._write_stems(job, separation)
         self._still_running(job)
         return result
+
+    def _analyze(self, job: Job, audio: np.ndarray, sample_rate: int) -> dict:
+        done = self._analyzer.analyze(audio, sample_rate, job.stems,
+                                      on_stage=self._stage_reporter(job))
+        del audio
+        self._still_running(job)
+        try:
+            validate_result(done.result)
+            text = json.dumps(done.result, allow_nan=False).encode("utf-8")
+        except ValueError as error:
+            raise _broken(str(error)) from None
+        job.analysis_path.write_bytes(text)
+        return {"stem_names": None, "files": None, "sample_rate": None, "gain": None,
+                "gpu_seconds": float(done.seconds), "gpu": str(done.device), "residual_db": None,
+                "analysis": {"bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(),
+                             "events": len(done.result["events"])}}
 
     def _still_running(self, job: Job) -> None:
         with self._lock:
@@ -679,7 +765,8 @@ class JobStore:
             files.append({"n": n, "name": name, "bytes": size, "sha256": digest})
         return {"stem_names": list(names), "files": files, "sample_rate": OUTPUT_SAMPLE_RATE,
                 "gain": float(gain), "gpu_seconds": float(separation.gpu_seconds),
-                "gpu": str(separation.gpu), "residual_db": _json_number(separation.residual_db)}
+                "gpu": str(separation.gpu), "residual_db": _json_number(separation.residual_db),
+                "analysis": None}
 
     def _settle(self, job: Job, outcome: dict | JobFailure | None) -> None:
         with self._lock:

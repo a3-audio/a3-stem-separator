@@ -10,10 +10,12 @@
     },
     "shape": "create_job_request",
     "json": {
+      "kind": "separate",
       "model_set": "space5",
       "bytes": 75000000,
       "sha256": "a0c02a5d8ea63fbfaa84beaf7be73308eee0fd51ae33c97bc90681f599b7b510",
-      "format": "flac"
+      "format": "flac",
+      "stems": null
     }
   },
   "response": {

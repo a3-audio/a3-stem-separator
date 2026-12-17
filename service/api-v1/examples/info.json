@@ -16,7 +16,7 @@
     "json": {
       "api": {
         "major": 1,
-        "minor": 0
+        "minor": 1
       },
       "image": {
         "version": "03.4",
@@ -210,6 +210,25 @@
             {
               "name": "htdemucs_ft",
               "licence": "Demucs repository: MIT; no separate licence stated for the weights"
+            }
+          ]
+        }
+      ],
+      "analyzers": [
+        {
+          "name": "a3-analyze",
+          "version": "1",
+          "beats": "beat-this",
+          "events": "a3-features-1",
+          "inputs": [
+            "mix",
+            "stems"
+          ],
+          "weights_ready": false,
+          "models": [
+            {
+              "name": "beat-this-final0",
+              "licence": "MIT (beat-this 1.1.0 code and the published final0 weights, CPJKU)"
             }
           ]
         }

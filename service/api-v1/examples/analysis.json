@@ -1,0 +1,103 @@
+{
+  "description": "the analysis",
+  "request": {
+    "method": "GET",
+    "path": "/v1/jobs/j_4e496b53d9e265431e7eb56250905246/analysis",
+    "headers": {
+      "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "ETag": "\"58e70a8873130abbbc6ff3b1ebb90e67b6018b89cd2a013ab910cba7b20226f6\""
+    },
+    "shape": "analysis",
+    "json": {
+      "schema": 1,
+      "analyzer": {
+        "name": "a3-analyze",
+        "version": "1",
+        "beats": "beat-this",
+        "events": "a3-features-1"
+      },
+      "tempo": {
+        "bpm": 128.0,
+        "confidence": 0.97
+      },
+      "beats": [
+        0.12,
+        0.589,
+        1.058,
+        1.526,
+        1.995,
+        2.464,
+        2.933,
+        3.401,
+        3.87,
+        4.339,
+        4.808,
+        5.276,
+        5.745,
+        6.214,
+        6.683,
+        7.151
+      ],
+      "downbeats": [
+        0.12,
+        1.995,
+        3.87,
+        5.745
+      ],
+      "events": [
+        {
+          "kind": "build-up",
+          "start": 0.12,
+          "end": 3.87,
+          "start_bar": 0,
+          "end_bar": 2,
+          "confidence": 0.74,
+          "evidence": {
+            "level_rise_db": 7.2,
+            "centroid_rise_octaves": 1.1,
+            "rising_share": 1.0,
+            "vocals_presence": 0.0
+          }
+        },
+        {
+          "kind": "roll",
+          "start": 1.995,
+          "end": 3.87,
+          "start_bar": 1,
+          "end_bar": 2,
+          "confidence": 0.83,
+          "evidence": {
+            "onset_density_per_beat": [
+              2,
+              4,
+              8
+            ],
+            "roll_start_s": 2.464,
+            "roll_end_s": 3.401,
+            "vocals_presence": 0.0
+          }
+        },
+        {
+          "kind": "drop",
+          "start": 3.87,
+          "end": 7.62,
+          "start_bar": 2,
+          "end_bar": 4,
+          "confidence": 0.88,
+          "evidence": {
+            "bass_energy_rise_db": 18.4,
+            "cut_beats": 1,
+            "vocals_presence": 1.0
+          }
+        }
+      ],
+      "cues": []
+    }
+  }
+}
