@@ -245,6 +245,7 @@
               "version": "1",
               "beats": "beat-this",
               "events": "a3-features-1",
+              "cues": "cue-detr@caca89a",
               "inputs": [
                 "mix",
                 "stems"
@@ -254,6 +255,10 @@
                 {
                   "name": "beat-this-final0",
                   "licence": "MIT (beat-this 1.1.0 code and the published final0 weights, CPJKU)"
+                },
+                {
+                  "name": "cue-detr",
+                  "licence": "MIT (ETH-DISCO/cue-detr code and the disco-eth/cue-detr weights, ETH DISCO; fine-tuned from facebook/detr-resnet-50, Apache-2.0)"
                 }
               ]
             }

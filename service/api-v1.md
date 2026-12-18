@@ -112,8 +112,9 @@ the version rule of section 9 before it uploads anything.
 | `analyzers[].version` | string | as `analyzer.version` in the result |
 | `analyzers[].beats` | string | the beat tracker, `beat-this` |
 | `analyzers[].events` | string | the event rules, `a3-features-1` |
+| `analyzers[].cues` | string | the cue model and its weights revision, `cue-detr@caca89a` |
 | `analyzers[].inputs` | array of string | `mix` and `stems`: what an analyze job may upload (section 3.10) |
-| `analyzers[].weights_ready` | boolean | the beat tracker's checkpoint is on the server's disk |
+| `analyzers[].weights_ready` | boolean | the beat tracker's and the cue model's weights are on the server's disk |
 | `analyzers[].models` | array | the models an analysis runs |
 | `analyzers[].models[].name` | string | e.g. `beat-this-final0` |
 | `analyzers[].models[].licence` | string | as published next to the weights, verbatim |
@@ -307,9 +308,12 @@ chunks, `start`, polling, `DELETE`. Idempotency-Key: `<sha256>:analyze`. What is
   vocals (`vocals`). Beats come from the sum of the stems. This is how a set that was separated
   earlier is analysed without separating it again.
 
-The worker runs Beat This! (beats and downbeats) and the A³ event rules; `stage` reads `beats`,
-`features`, `events`. When the job is `done`, `GET /v1/jobs/{job}/analysis` answers `200` with
-the result (`Content-Type: application/json; charset=utf-8`, `ETag: "<result.analysis.sha256>"`).
+The worker runs Beat This! (beats and downbeats), the A³ event rules and CUE-DETR (hot-cue
+suggestions on phrase starts, snapped to the downbeats); `stage` reads `beats`, `features`,
+`events`, `cues`. A failing cue model does not fail the job: `cues` is then empty and
+`warnings` names the failure (the details stay in the server log). When the job is `done`,
+`GET /v1/jobs/{job}/analysis` answers `200` with the result (`Content-Type: application/json;
+charset=utf-8`, `ETag: "<result.analysis.sha256>"`).
 Before `done`, or on a separation: `409 wrong_state`. Job errors are those of section 7.2; a
 result that breaks the shape below is `broken_output`.
 
@@ -327,6 +331,7 @@ one kind never overlap. Tunes reads events with `confidence` >= 0.5.
 | `analyzer.version` | string | `1` |
 | `analyzer.beats` | string | `beat-this` |
 | `analyzer.events` | string | `a3-features-1` |
+| `analyzer.cues` | string | `cue-detr@caca89a`: CUE-DETR at that weights revision |
 | `tempo` | object | |
 | `tempo.bpm` | number | 60 over the median beat interval; `0` without beats |
 | `tempo.confidence` | number | 0..1: share of beat intervals within 5 % of the median |
@@ -340,11 +345,12 @@ one kind never overlap. Tunes reads events with `confidence` >= 0.5.
 | `events[].end_bar` | integer | first bar after the event |
 | `events[].confidence` | number | 0..1, the formulas in `analysis/events.py` |
 | `events[].evidence` | object | free-form: names to numbers or lists of numbers, for debugging; never read by client logic |
-| `cues` | array | cue points; empty until a cue model is wired in. A reader MUST accept it absent |
-| `cues[].time` | number | seconds |
+| `cues` | array | hot-cue suggestions (phrase starts), sorted by `time`, at most 16, at least 4 bars apart; empty when the cue model found none or failed. A reader MUST accept it absent |
+| `cues[].time` | number | seconds, on a downbeat: `downbeats[bar]` |
 | `cues[].bar` | integer | 0-based bar |
 | `cues[].kind` | string | `cue` |
-| `cues[].confidence` | number | 0..1 |
+| `cues[].confidence` | number | 0..1, the cue model's own score (not scaled per track) |
+| `warnings` | array of string | what went wrong without failing the analysis, e.g. `cues: <error>` when the cue model failed (then `cues` is empty, the rest stands); empty normally. A reader MUST accept it absent |
 
 ## 4. Job states
 
@@ -571,3 +577,5 @@ under `exchanges` with the `api` version beside it. An exchange:
 - For an analysis, `model_set` and the separation-only fields of `result` are `null`. A 1.0
   client never creates an analysis, so it never sees them `null`.
 - A 1.0 client sends no `kind` and no `stems` and gets a separation, as before.
+- 2026-12-18, before 1.1 shipped: `cues` filled by CUE-DETR, `analyzer.cues` and
+  `analyzers[].cues` name it, `warnings` added to `analysis`.

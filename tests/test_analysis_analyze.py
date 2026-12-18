@@ -39,7 +39,9 @@ class AnalyzeStemsTest(unittest.TestCase):
         self.assertEqual(self.result["schema"], 1)
         self.assertEqual(self.result["analyzer"], {"name": "a3-analyze", "version": "1",
                                                    "beats": "beat-this",
-                                                   "events": "a3-features-1"})
+                                                   "events": "a3-features-1",
+                                                   "cues": "cue-detr@caca89a"})
+        self.assertEqual(self.result["warnings"], [])
 
     def test_beats_come_from_the_tracker_on_the_mono_mix(self):
         self.assertEqual(self.calls, [((len(stems_as_channels()),), signals.SAMPLE_RATE)])
@@ -108,6 +110,43 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(result["cues"], [{"time": 48.0, "bar": 24, "kind": "cue",
                                            "confidence": 0.9}])
 
+    def analyze_with_cues(self, detector) -> dict:
+        mix = sum(signals.make_stems().values())
+        return analyze.analyze(mix[:, None], signals.SAMPLE_RATE, None, grid_tracker(),
+                               cue_detector=detector)
+
+    def test_a_failing_cue_model_leaves_no_cues_and_a_warning_but_the_rest_stands(self):
+        def broken(mono, sample_rate, beats, downbeats):
+            raise RuntimeError("CUDA out of memory")
+
+        with self.assertLogs("stemseparator.analysis", "WARNING") as logged:
+            result = self.analyze_with_cues(broken)
+        analyze.validate_result(result)
+        self.assertEqual(result["cues"], [])
+        self.assertEqual(result["warnings"], ["cues: the cue model failed (RuntimeError)"])
+        self.assertIn("CUDA out of memory", "\n".join(logged.output))
+        self.assertTrue(result["events"])
+        self.assertEqual(len(result["downbeats"]), signals.BARS)
+
+    def test_cues_that_break_the_contract_are_dropped_with_a_warning(self):
+        for cues in ([{"time": 1.0, "bar": 0.5, "kind": "cue", "confidence": 0.5}],
+                     [{"time": 4.0, "bar": 2, "kind": "cue", "confidence": 0.5},
+                      {"time": 2.0, "bar": 1, "kind": "cue", "confidence": 0.5}]):
+            with self.subTest(cues=cues):
+                with self.assertLogs("stemseparator.analysis", "WARNING"):
+                    result = self.analyze_with_cues(lambda *args, found=cues: found)
+                analyze.validate_result(result)
+                self.assertEqual(result["cues"], [])
+                self.assertEqual(len(result["warnings"]), 1)
+                self.assertTrue(result["warnings"][0].startswith("cues: "))
+
+    def test_the_stage_before_the_cues_is_reported(self):
+        stages = []
+        mix = sum(signals.make_stems().values())
+        analyze.analyze(mix[:, None], signals.SAMPLE_RATE, None, grid_tracker(),
+                        on_stage=lambda text, progress: stages.append(text))
+        self.assertEqual(stages[-1], "cues")
+
 
 class ValidateTest(unittest.TestCase):
     def valid(self) -> dict:
@@ -138,6 +177,10 @@ class ValidateTest(unittest.TestCase):
             "schema": lambda r: r.update(schema=2),
             "cue kind": lambda r: r.update(cues=[{"time": 1.0, "bar": 0, "kind": "x",
                                                   "confidence": 0.5}]),
+            "unsorted cues": lambda r: r.update(cues=[
+                {"time": 2.0, "bar": 1, "kind": "cue", "confidence": 0.5},
+                {"time": 1.0, "bar": 0, "kind": "cue", "confidence": 0.5}]),
+            "warnings not text": lambda r: r.update(warnings=[1]),
             "unsorted events": lambda r: r["events"].insert(0, {**r["events"][0], "start_bar": 1,
                                                                  "end_bar": 2, "start": 2.38,
                                                                  "end": 4.0, "kind": "roll"}),
@@ -162,13 +205,19 @@ class LocalAnalyzerTest(unittest.TestCase):
 
     def run_with(self, requested: str, cuda: bool):
         from stemseparator.analysis.local import LocalAnalyzer
-        made = []
+        made, self.cue_devices = [], []
 
         def make_tracker(device):
             made.append(device)
             return grid_tracker()
 
-        analyzer = LocalAnalyzer(requested, probe=self.probe(cuda), make_tracker=make_tracker)
+        def make_cue_detector(device):
+            self.cue_devices.append(device)
+            return lambda mono, rate, beats, downbeats: [
+                {"time": float(downbeats[2]), "bar": 2, "kind": "cue", "confidence": 0.7}]
+
+        analyzer = LocalAnalyzer(requested, probe=self.probe(cuda), make_tracker=make_tracker,
+                                 make_cue_detector=make_cue_detector)
         mix = sum(signals.make_stems().values())[: signals.SAMPLE_RATE * 8]
         done = analyzer.analyze(mix[:, None], signals.SAMPLE_RATE, None)
         analyzer.analyze(mix[:, None], signals.SAMPLE_RATE, None)
@@ -177,6 +226,8 @@ class LocalAnalyzerTest(unittest.TestCase):
     def test_auto_takes_the_gpu_and_loads_the_tracker_once(self):
         made, done = self.run_with("auto", cuda=True)
         self.assertEqual(made, ["cuda"])
+        self.assertEqual(self.cue_devices, ["cuda"])
+        self.assertEqual([cue["bar"] for cue in done.result["cues"]], [2])
         self.assertEqual(done.device, "NVIDIA L4")
         self.assertGreaterEqual(done.seconds, 0.0)
         analyze.validate_result(done.result)
@@ -191,3 +242,15 @@ class LocalAnalyzerTest(unittest.TestCase):
         entry = describe()
         self.assertEqual((entry["name"], entry["inputs"]), ("a3-analyze", ["mix", "stems"]))
         self.assertEqual(entry["models"][0]["name"], "beat-this-final0")
+        self.assertEqual(entry["models"][1]["name"], "cue-detr")
+        self.assertIn("MIT", entry["models"][1]["licence"])
+        self.assertEqual(entry["cues"], "cue-detr@caca89a")
+
+    def test_weights_are_ready_when_both_models_have_theirs(self):
+        from unittest import mock
+        from stemseparator.analysis import beats, cues, local
+        for beat_ready, cue_ready in ((True, True), (True, False), (False, True)):
+            with self.subTest(beats=beat_ready, cues=cue_ready), \
+                    mock.patch.object(beats, "weights_ready", return_value=beat_ready), \
+                    mock.patch.object(cues, "weights_ready", return_value=cue_ready):
+                self.assertEqual(local.describe()["weights_ready"], beat_ready and cue_ready)

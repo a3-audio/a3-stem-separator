@@ -11,7 +11,7 @@
     "status": 200,
     "headers": {
       "Content-Type": "application/json; charset=utf-8",
-      "ETag": "\"58e70a8873130abbbc6ff3b1ebb90e67b6018b89cd2a013ab910cba7b20226f6\""
+      "ETag": "\"bab201a3447f9d61299a520d6981e844269bd819dc3c8a468757773f80812a86\""
     },
     "shape": "analysis",
     "json": {
@@ -20,7 +20,8 @@
         "name": "a3-analyze",
         "version": "1",
         "beats": "beat-this",
-        "events": "a3-features-1"
+        "events": "a3-features-1",
+        "cues": "cue-detr@caca89a"
       },
       "tempo": {
         "bpm": 128.0,
@@ -97,7 +98,15 @@
           }
         }
       ],
-      "cues": []
+      "cues": [
+        {
+          "time": 3.87,
+          "bar": 2,
+          "kind": "cue",
+          "confidence": 0.71
+        }
+      ],
+      "warnings": []
     }
   }
 }

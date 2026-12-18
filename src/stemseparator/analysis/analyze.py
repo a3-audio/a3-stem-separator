@@ -6,21 +6,25 @@ Input: either the mix (1 or 2 channels) or the four stems as eight channels, eac
 pair in the order of `stem_names`. Events from the mix alone are scaled by MIX_CONFIDENCE: without
 stems, bass and drums are guessed from bands of the whole mix.
 """
+import logging
 import math
 from typing import Callable
 
 import numpy as np
 
+from stemseparator.analysis import cues as cue_model
 from stemseparator.analysis import events as rules
 from stemseparator.analysis import features as fx
 from stemseparator.analysis import track
 
 SCHEMA = 1
-ANALYZER = {"name": "a3-analyze", "version": "1", "beats": "beat-this", "events": "a3-features-1"}
+ANALYZER = {"name": "a3-analyze", "version": "1", "beats": "beat-this", "events": "a3-features-1",
+            "cues": cue_model.LABEL}
 MIX_CONFIDENCE = 0.7
 STEM_COUNT = 4
 _TIME_DECIMALS = 3
 _ON_DOWNBEAT = 0.01  # seconds: an event's start or end is the time of its bar line
+log = logging.getLogger("stemseparator.analysis")
 
 BeatTracker = Callable[[np.ndarray, int], tuple]
 CueDetector = Callable[[np.ndarray, int, np.ndarray, np.ndarray], list]
@@ -29,7 +33,7 @@ StageFn = Callable[[str, float], None]
 
 def no_cues(mono: np.ndarray, sample_rate: int, beats: np.ndarray,
             downbeats: np.ndarray) -> list:
-    """Placeholder until a cue model (CUE-DETR is being evaluated) is wired in."""
+    """No cue model: no cues."""
     return []
 
 
@@ -85,11 +89,26 @@ def analyze(audio: np.ndarray, sample_rate: int, stem_names, beat_tracker: BeatT
         scale = 1.0 if stems else MIX_CONFIDENCE
         found_events = [_event_json(event, features.bar_edges, scale)
                         for event in rules.detect_events(features)]
-    cues = list(cue_detector(mono, sample_rate, beats, downbeats))
+    on_stage("cues", 0.95)
+    found_cues, warnings = _cues(cue_detector, mono, sample_rate, beats, downbeats)
     return {"schema": SCHEMA, "analyzer": dict(ANALYZER),
             "tempo": {"bpm": round(bpm, 2), "confidence": round(steady, 3)},
             "beats": _times(beats), "downbeats": _times(downbeats),
-            "events": found_events, "cues": cues}
+            "events": found_events, "cues": found_cues, "warnings": warnings}
+
+
+def _cues(cue_detector: CueDetector, mono: np.ndarray, sample_rate: int, beats: np.ndarray,
+          downbeats: np.ndarray) -> tuple[list, list[str]]:
+    """(cues, warnings). The cues are suggestions: a model that fails or answers outside the
+    contract costs them, never the beats and events."""
+    try:
+        found = list(cue_detector(mono, sample_rate, beats, downbeats))
+        _check_cues(found)
+        return found, []
+    except Exception as error:
+        # The text stays in the server log: it may name paths of the server.
+        log.warning("cue model failed, the analysis goes on without cues", exc_info=True)
+        return [], [f"cues: the cue model failed ({type(error).__name__})"]
 
 
 # -- the contract, checked before a result leaves the server
@@ -152,8 +171,19 @@ def _check_cue(cue) -> None:
         _fail(f"a cue must be {{time, bar, kind: 'cue', confidence}}, not {cue!r}")
 
 
+def _check_cues(found) -> None:
+    if not isinstance(found, list):
+        _fail("cues must be a list")
+    for cue in found:
+        _check_cue(cue)
+    times = [cue["time"] for cue in found]
+    if times != sorted(times):
+        _fail("cues must be sorted by time")
+
+
 def validate_result(result: dict) -> None:
-    """Raises ValueError where the result breaks the contract; `cues` may be absent."""
+    """Raises ValueError where the result breaks the contract; `cues` and `warnings` may be
+    absent."""
     if result.get("schema") != SCHEMA:
         _fail(f"schema must be {SCHEMA}")
     if not isinstance(result.get("analyzer"), dict):
@@ -171,7 +201,8 @@ def validate_result(result: dict) -> None:
     for event in found:
         _check_event(event, result["downbeats"])
     _check_order(found)
-    for cue in result.get("cues", []) or []:
-        _check_cue(cue)
-    if "cues" in result and not isinstance(result["cues"], list):
-        _fail("cues must be a list")
+    if "cues" in result:
+        _check_cues(result["cues"])
+    warnings = result.get("warnings", [])
+    if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
+        _fail("warnings must be a list of strings")

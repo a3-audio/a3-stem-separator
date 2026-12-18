@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The analyzer the service's worker calls: Beat This! on this machine's GPU (or CPU), then the
-event rules on the CPU. torch is imported on the first job, not before."""
+"""The analyzer the service's worker calls: Beat This! on this machine's GPU (or CPU), the event
+rules on the CPU, then CUE-DETR's hot-cue suggestions on the same device. torch is imported on the
+first job, not before."""
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -10,6 +11,7 @@ import numpy as np
 
 from stemseparator.analysis import analyze as analysis
 from stemseparator.analysis import beats
+from stemseparator.analysis import cues
 from stemseparator.local_separator import DEVICE_KINDS, Probe, probe_machine
 
 NAME = analysis.ANALYZER["name"]
@@ -27,21 +29,24 @@ class Analysis:
 def describe() -> dict:
     """The entry of GET /v1/info `analyzers`."""
     return {"name": NAME, "version": VERSION, "beats": analysis.ANALYZER["beats"],
-            "events": analysis.ANALYZER["events"], "inputs": list(INPUTS),
-            "weights_ready": beats.weights_ready(),
-            "models": [{"name": beats.NAME, "licence": beats.LICENCE}]}
+            "events": analysis.ANALYZER["events"], "cues": analysis.ANALYZER["cues"],
+            "inputs": list(INPUTS),
+            "weights_ready": beats.weights_ready() and cues.weights_ready(),
+            "models": [{"name": beats.NAME, "licence": beats.LICENCE},
+                       {"name": cues.NAME, "licence": cues.LICENCE}]}
 
 
 class LocalAnalyzer:
     def __init__(self, device: str = "auto", probe: Callable[[], Probe] = probe_machine,
                  make_tracker: Callable[[str], Callable] = beats.BeatThisTracker,
-                 cue_detector: analysis.CueDetector = analysis.no_cues):
+                 make_cue_detector: Callable[[str], analysis.CueDetector] = cues.CueDetr):
         if device not in DEVICE_KINDS:
             raise ValueError(f"device must be one of {', '.join(DEVICE_KINDS)}, not {device!r}")
         self._requested = device
         self._probe = probe
         self._make_tracker = make_tracker
-        self._cue_detector = cue_detector
+        self._make_cue_detector = make_cue_detector
+        self._cue_detector = None
         self._tracker = None
         self._device_name = ""
 
@@ -52,6 +57,7 @@ class LocalAnalyzer:
         cuda = found.cuda and self._requested != "cpu"
         self._device_name = found.gpu_name if cuda else "cpu"
         self._tracker = self._make_tracker("cuda" if cuda else "cpu")
+        self._cue_detector = self._make_cue_detector("cuda" if cuda else "cpu")
 
     def analyze(self, audio: np.ndarray, sample_rate: int, stem_names,
                 on_stage: analysis.StageFn = lambda text, progress: None) -> Analysis:
