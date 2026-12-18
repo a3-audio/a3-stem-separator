@@ -62,14 +62,17 @@ def _download(url: str, target: Path, expected_sha256: str | None) -> None:
         partial.unlink(missing_ok=True)
 
 
-def _ensure_file(url: str, expected_sha256: str | None) -> bool:
-    """True when the file had to be downloaded."""
-    target = _weights_path(url)
+def ensure_file(url: str, target: Path, expected_sha256: str | None) -> bool:
+    """Downloads url to target unless it is there; True when it had to be downloaded."""
     if target.exists():
         return False
-    weights_dir().mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     _download(url, target, expected_sha256)
     return True
+
+
+def _ensure_file(url: str, expected_sha256: str | None) -> bool:
+    return ensure_file(url, _weights_path(url), expected_sha256)
 
 
 def config_path(spec: ModelSpec) -> Path:
