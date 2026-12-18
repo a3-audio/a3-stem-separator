@@ -26,6 +26,12 @@ einx[torch]==0.4.3
 torch-einops-utils==0.1.37
 # the analyze job's beats and downbeats (MIT code and weights; approved 2026-12-17)
 beat-this==1.1.0
+# the analyze job's hot-cue suggestions (CUE-DETR, MIT code and weights; asked for 2026-12-18):
+# transformers builds its DETR, timm (which needs torchvision) its ResNet-50 backbone.
+# transformers 4.57.6, the last 4.x: 4.42.3 of the evaluation wants numpy < 2.
+transformers==4.57.6
+timm==1.0.31
+torchvision==0.26.0
 
 # stemseparator itself outside Modal: audio_io imports mutagen; the package is installed
 # with --no-build-isolation, so its build backend comes from the lock as well.

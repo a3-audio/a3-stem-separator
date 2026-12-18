@@ -17,6 +17,8 @@ weights = modal.Volume.from_name("stemseparator-weights", create_if_missing=True
 # librosa: MSST's models/bs_roformer package imports it. PoPE-pytorch (+ einx, torch-einops-utils,
 # approved 2026-10-29): BS PolarFormer's use_pope; torch-einops-utils 0.1.37, not the 3-day-old 0.2.0. build-essential: demucs needs diffq,
 # which has no Python 3.11 wheel and compiles a Cython extension.
+# beat-this, transformers, timm, torchvision: the analyze job's models (kept equal to
+# service/requirements.in by tests/test_image_lock.py).
 image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git", "build-essential")
@@ -24,7 +26,8 @@ image = (
                     "ml_collections", "omegaconf==2.2.3", "pyyaml", "einops==0.8.1",
                     "beartype==0.14.1", "rotary_embedding_torch==0.3.5", "tqdm", "librosa",
                     "demucs==4.0.0", "PoPE-pytorch==0.2.1", "einx[torch]==0.4.3",
-                    "torch-einops-utils==0.1.37", "beat-this==1.1.0")
+                    "torch-einops-utils==0.1.37", "beat-this==1.1.0", "transformers==4.57.6",
+                    "timm==1.0.31", "torchvision==0.26.0")
     .run_commands(f"git clone {MSST_REPO} {MSST_DIR}",
                   f"git -C {MSST_DIR} checkout {MSST_COMMIT}")
     .add_local_python_source("stemseparator")
