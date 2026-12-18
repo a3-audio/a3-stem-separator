@@ -191,7 +191,7 @@ no file names. Modal routes payloads above 2 MiB — every track — through its
 the US, and its retention for that storage is not stated on its data-residency page. Read Modal's
 current statement on this before uploading material that must not leave your hands.
 
-## Analyze: beats and events (service API 1.1)
+## Analyze: beats, events and cues (service API 1.1)
 
 The HTTP service (`service/`, API in [`service/api-v1.md`](service/api-v1.md) section 3.10) also
 runs an **analyze** job beside the separation, for A3 Tunes: beats, downbeats and tempo from
@@ -201,16 +201,28 @@ and weights, no DBN and so no madmom), and four kinds of events -- `build-up`, `
 no trained weights). It takes the four stems of an existing set as one 8-channel upload, so a set
 is analysed without separating it again, or the mix alone (events then at 0.7 of their
 confidence). The rules and their confidence formulas are in `analysis/events.py`'s docstring.
-Cues are an empty list until a cue model is wired into `analysis.analyze.no_cues`'s place.
 
-The Beat This! checkpoint is fetched into the weights folder on the first analysis, checked
-against its pinned sha256. CPU time for the features and rules: about 6 s for an 8-minute set;
-Beat This! itself is measured on the GPU at the first deploy.
+Hot-cue suggestions come from [CUE-DETR](https://github.com/ETH-DISCO/cue-detr) (ETH DISCO,
+ISMIR 2024; MIT code and weights, revision `caca89a` of `disco-eth/cue-detr`), run on the summed
+mix as its `cue_points.py` does (mel spectrogram at 22050 Hz painted with viridis, 355-frame
+windows at 75 % overlap, peaks of the min-max scaled scores at 0.8), then snapped to the Beat
+This! downbeats, one per 4 bars (the stronger stays), at most 16, with the raw model score as
+confidence: `analysis/cues.py`. They are phrase starts, not drops: Tunes offers them as
+suggestions and never writes them by itself. A failing cue model costs only the cues: the result
+then has `cues: []` and a line in `warnings`, beats and events stand.
+
+The Beat This! checkpoint and the CUE-DETR weights (`config.json` and `model.safetensors`,
+166 MB, under `cue-detr/<revision>/`) are fetched into the weights folder on the first analysis,
+checked against their pinned sha256. CPU time for the features and rules: about 6 s for an
+8-minute set; Beat This! and CUE-DETR (about 5 s a track on a T4 in the evaluation) are
+measured on the GPU at the first deploy.
 
 ### Deploy (maintainer)
 
-Nothing of this runs on Modal until the image is rebuilt and deployed again. With a new version
-`VERSION` (the image tag, e.g. `03.6`):
+Nothing of this runs on Modal until the image is rebuilt and deployed again: the cue model needs
+transformers 4.57.6, timm 1.0.31 and torchvision 0.26.0 in the image, so an image built before
+them answers every analysis with `cues: []` and a warning. With a new version `VERSION` (the
+image tag, e.g. `03.6`):
 
 ```
 service/build.sh "$VERSION"
@@ -219,9 +231,10 @@ git tag "v$VERSION" && git push origin "v$VERSION"     # publishes the image (im
 A3SEP_IMAGE="ghcr.io/a3-audio/a3-stem-separator:$VERSION" modal deploy service/modal_serve.py
 ```
 
-Then `GET /v1/info` must report `"api": {"major": 1, "minor": 1}` and one entry in `analyzers`.
-The CLI's own Modal app (`modal_app.py`, `modal deploy modal_app.py`) carries beat-this in its
-image too but has no analyze function; Tunes reaches the analysis only through the service.
+Then `GET /v1/info` must report `"api": {"major": 1, "minor": 1}` and one entry in `analyzers`
+with `"cues": "cue-detr@caca89a"`, and the first analysis must come back without `warnings`.
+The CLI's own Modal app (`modal_app.py`, `modal deploy modal_app.py`) carries the same packages
+in its image too but has no analyze function; Tunes reaches the analysis only through the service.
 
 ## Model weights
 
@@ -239,6 +252,7 @@ download is checked against it. Licences as published:
 | Mel-Band RoFormer deux (becruily) | Hugging Face `becruily/mel-band-roformer-deux`, revision-pinned | cc-by-nc-4.0 (non-commercial) |
 | htdemucs_ft | Meta's Demucs release | Demucs repository MIT; none stated separately for the weights |
 | Beat This! `final0` (analyze job) | CPJKU cloud share, sha256-pinned | MIT (code and published weights); some of its training data is copyrighted or under limited CC licences, as its README notes |
+| CUE-DETR (analyze job, cues) | Hugging Face `disco-eth/cue-detr`, revision-pinned (`caca89a`), sha256-pinned | MIT (model card `license: mit`; code `ETH-DISCO/cue-detr` MIT, "Copyright (c) 2024 ETH DISCO"); fine-tuned from `facebook/detr-resnet-50` (Apache-2.0); trained on EDM-CUE (MIT, cue metadata only, no audio). The viridis table in `analysis/viridis.py` is matplotlib's, CC0 |
 
 These are community and research weights with unclear terms for commercial use. That is fine for
 a personal DJ library; check each model's terms before using its stems commercially.
