@@ -23,6 +23,7 @@
       "upload_offset": 33554432,
       "audio_seconds": null,
       "model_set": "space4",
+      "partial_analysis": null,
       "result": null,
       "error": null,
       "expires_at": "2026-11-30T20:10:20Z"

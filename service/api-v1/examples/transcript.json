@@ -2,7 +2,7 @@
   "description": "One space4 job from info to delete: the client loses the 201 once and a chunk once, and downloads the stems in pieces of chunk_bytes. Binary bodies are described by size, not included. Hashes are placeholders (SHA-256 of fixed labels), not of real audio.",
   "api": {
     "major": 1,
-    "minor": 1
+    "minor": 2
   },
   "exchanges": [
     {
@@ -41,7 +41,7 @@
         "json": {
           "api": {
             "major": 1,
-            "minor": 1
+            "minor": 2
           },
           "image": {
             "version": "03.4",
@@ -495,6 +495,7 @@
           "upload_offset": 75000000,
           "audio_seconds": 664.0,
           "model_set": "space4",
+          "partial_analysis": null,
           "result": null,
           "error": null,
           "expires_at": null
@@ -526,6 +527,7 @@
           "upload_offset": 75000000,
           "audio_seconds": 664.0,
           "model_set": "space4",
+          "partial_analysis": null,
           "result": null,
           "error": null,
           "expires_at": null
@@ -557,6 +559,7 @@
           "upload_offset": 75000000,
           "audio_seconds": 664.0,
           "model_set": "space4",
+          "partial_analysis": null,
           "result": null,
           "error": null,
           "expires_at": null
@@ -588,6 +591,7 @@
           "upload_offset": 75000000,
           "audio_seconds": 664.0,
           "model_set": "space4",
+          "partial_analysis": null,
           "result": null,
           "error": null,
           "expires_at": null
@@ -619,6 +623,7 @@
           "upload_offset": 75000000,
           "audio_seconds": 664.0,
           "model_set": "space4",
+          "partial_analysis": null,
           "result": {
             "stem_names": [
               "low",

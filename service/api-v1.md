@@ -1,6 +1,10 @@
 # A³ stem separation service: HTTP API v1
 
-API version: **1.1**
+API version: **1.2**
+
+Version 1.2 adds the **prepare** job (section 3.11): one upload of the stereo original, and one job
+separates it and analyses it. The grid, tempo and hot cues from the original are readable while the
+separation still runs; the stems and the 3D events from the stems follow in the same job.
 
 Version 1.1 adds the **analyze** job (section 3.10): beats, downbeats, tempo and events (build-up,
 roll, drop, breakdown) of a track or of its four stems, through the same create/upload/start/poll
@@ -62,7 +66,7 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 | `POST /v1/jobs/{job}/start` | all bytes are in: check and queue | `202`, shape `status` |
 | `GET /v1/jobs/{job}` | status (poll) | `200`, shape `status` |
 | `GET /v1/jobs/{job}/stems/{n}` | stem `n` = 1..4 as FLAC; `Range` supported | `200` / `206`, `audio/flac` |
-| `GET /v1/jobs/{job}/analysis` | the result of an analyze job (1.1) | `200`, shape `analysis` |
+| `GET /v1/jobs/{job}/analysis` | the result of an analyze job (1.1); of a prepare job, also its grid while it runs (1.2) | `200`, shape `analysis` |
 | `DELETE /v1/jobs/{job}` | cancel if needed and delete everything of the job | `204` |
 
 Anything else: a path that is not listed gives `404 not_found`; a listed path with another
@@ -89,7 +93,7 @@ the version rule of section 9 before it uploads anything.
 |---|---|---|
 | `api` | object | the API version this server speaks under `/v1/` |
 | `api.major` | integer | always `1` under `/v1/` |
-| `api.minor` | integer | `1` for this document; grows with compatible additions |
+| `api.minor` | integer | `2` for this document; grows with compatible additions |
 | `image` | object | what is running |
 | `image.version` | string | the A³ image version, e.g. `03.4` (the separator's tag without `v`) |
 | `image.revision` | string | `git describe` of the separator source in the image |
@@ -144,19 +148,21 @@ Body:
 <!-- shape: create_job_request -->
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | string or null | `separate` or `analyze` (1.1); absent or `null` is `separate`, so a 1.0 body is a separation |
-| `model_set` | string or null | a `model_sets[].name` from `/v1/info`; `null` (or absent) for `analyze` |
+| `kind` | string or null | `separate`, `analyze` (1.1) or `prepare` (1.2); absent or `null` is `separate`, so a 1.0 body is a separation |
+| `model_set` | string or null | a `model_sets[].name` from `/v1/info` for `separate` and `prepare`; `null` (or absent) for `analyze` |
 | `bytes` | integer | size of the track file, 1..`max_upload_bytes` |
 | `sha256` | string | SHA-256 of the whole track file, exactly the bytes that will be uploaded |
 | `format` | string | `flac`, `wav` or `aiff`: what the client believes the file is |
-| `stems` | array of string or null | `analyze` only (1.1): the four stem names in the upload's channel-pair order, or `null` when the upload is the mix; must be `null` (or absent) for `separate` |
+| `stems` | array of string or null | `analyze` only (1.1): the four stem names in the upload's channel-pair order, or `null` when the upload is the mix; must be `null` (or absent) for `separate` and `prepare` |
 
 Checks, in this order: `400 bad_request` (body not JSON, a field missing or of the wrong type,
 `sha256` not 64 lower-case hex, `Idempotency-Key` missing or not `<sha256>:<model_set>` of this
-body; `<sha256>:analyze` for an analysis; `kind` unknown; `model_set` given for an analysis or
-`stems` for a separation; `stems` not four names covering the roles of section 3.10; an analysis
-on a server without an analyzer), `413 too_large` (`bytes` above the limit),
-`415 unsupported_format` (`format` not in the list), `422 unknown_model_set` (separations only),
+body; `<sha256>:analyze` for an analysis; `<sha256>:prepare:<model_set>` for a prepare job; `kind`
+unknown; `model_set` given for an analysis, or missing for a separation or a prepare job; `stems`
+given for a separation or a prepare job; `stems` not four names covering the roles of section
+3.10; an analysis or a prepare job on a server without an analyzer), `413 too_large` (`bytes`
+above the limit), `415 unsupported_format` (`format` not in the list), `422 unknown_model_set`
+(separations and prepare jobs),
 `503 warming_up`, `507 no_space`, `429 busy`.
 
 `201` (new job) or `200` (the job this key already names, in whatever state it is), shape `job`:
@@ -165,7 +171,7 @@ on a server without an analyzer), `413 too_large` (`bytes` above the limit),
 | Field | Type | Meaning |
 |---|---|---|
 | `job` | string | the job id |
-| `kind` | string | `separate` or `analyze` (1.1) |
+| `kind` | string | `separate`, `analyze` (1.1) or `prepare` (1.2) |
 | `state` | string | the job's state (section 4); `uploading` for a new job |
 | `chunk_bytes` | integer | the largest chunk this job takes (equals `limits.chunk_bytes`) |
 | `upload_offset` | integer | bytes received so far; `0` for a new job |
@@ -234,7 +240,7 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 | Field | Type | Meaning |
 |---|---|---|
 | `job` | string | the job id |
-| `kind` | string | `separate` or `analyze` (1.1) |
+| `kind` | string | `separate`, `analyze` (1.1) or `prepare` (1.2) |
 | `state` | string | section 4 |
 | `stage` | string | short English text for display, e.g. `model 2/3 (mdx23c_drumsep_6stem)`; never parsed by the client |
 | `progress` | number | 0.0..1.0 of the separation, coarse (steps per checkpoint run); `0` until `running`, `1` when `done`. A hint, not a promise |
@@ -242,6 +248,9 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 | `upload_offset` | integer | bytes received (as `HEAD .../upload`) |
 | `audio_seconds` | number or null | length of the track from its header; `null` until `start` read it |
 | `model_set` | string or null | as created; `null` for an analysis |
+| `partial_analysis` | object or null | a prepare job (1.2) in `running` once its grid is in: the analysis `GET .../analysis` serves now (`complete` `false`, no events yet); `null` before that, in every other state and for the other kinds |
+| `partial_analysis.bytes` | integer | size of that body |
+| `partial_analysis.sha256` | string | SHA-256 of that body, also its `ETag` |
 | `result` | object or null | only in `done` |
 | `result.stem_names` | array of string or null | the set's four stem names in bus order (`Separation.stem_names`); `null` for an analysis |
 | `result.files` | array or null | four entries, `n` = 1..4 in bus order; `null` for an analysis |
@@ -251,10 +260,10 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 | `result.files[].sha256` | string | SHA-256 of the FLAC file, also its `ETag` |
 | `result.sample_rate` | integer or null | 44100; `null` for an analysis |
 | `result.gain` | number or null | the common factor all stems were lowered by (`audio_io.lower_to_avoid_clipping`); `1.0` = unchanged; `null` for an analysis |
-| `result.gpu_seconds` | number | wall time of the separation (as `Separation.gpu_seconds`) or of the analysis |
+| `result.gpu_seconds` | number | wall time of the separation (as `Separation.gpu_seconds`), of the analysis, or of a whole prepare job from decoding to done |
 | `result.gpu` | string | device name, `""` if unknown (`Separation.gpu`) |
 | `result.residual_db` | number or null | mix vs sum of stems before lowering (`sumcheck.residual_db`); `null` when that is `-inf` (exact, or a silent mix), and for an analysis |
-| `result.analysis` | object or null | an analysis only (1.1); `null` for a separation |
+| `result.analysis` | object or null | an analysis (1.1) or a prepare job (1.2): the final document, `complete` `true`; `null` for a separation |
 | `result.analysis.bytes` | integer | size of the body of `GET .../analysis` |
 | `result.analysis.sha256` | string | SHA-256 of that body, also its `ETag` |
 | `result.analysis.events` | integer | how many events it holds |
@@ -266,8 +275,8 @@ deleted, or the server restarted: jobs live in one process and do not survive it
 
 ### 3.8 `GET /v1/jobs/{job}/stems/{n}`
 
-`n` is 1, 2, 3 or 4 (anything else: `404 not_found`). Only in `done` and only for a separation;
-otherwise `409 wrong_state`. The file is a 24-bit FLAC, 44100 Hz, stereo, written with
+`n` is 1, 2, 3 or 4 (anything else: `404 not_found`). Only in `done` and only for a separation or
+a prepare job; otherwise `409 wrong_state`. The file is a 24-bit FLAC, 44100 Hz, stereo, written with
 `lower_to_avoid_clipping` and `write_stem_24bit` as the local pipeline does: no stem exceeds full
 scale.
 
@@ -350,7 +359,65 @@ one kind never overlap. Tunes reads events with `confidence` >= 0.5.
 | `cues[].bar` | integer | 0-based bar |
 | `cues[].kind` | string | `cue` |
 | `cues[].confidence` | number | 0..1, the cue model's own score (not scaled per track) |
+| `complete` | boolean | `true` for a finished analysis; `false` only for the grid of a prepare job that still runs (section 3.11): `events` is then empty, everything else final. A reader MUST take it absent as `true` |
 | `warnings` | array of string | what went wrong without failing the analysis, e.g. `cues: <error>` when the cue model failed (then `cues` is empty, the rest stands); empty normally. A reader MUST accept it absent |
+
+### 3.11 Prepare jobs: one upload, separation and analysis together (1.2)
+
+A prepare job is what a track needs to be played in A³: its four stems, its grid (beats,
+downbeats, tempo), its hot-cue suggestions and its 3D events, from **one** upload of the original.
+The path is that of a separation: `POST /v1/jobs` with `kind` `prepare` and a `model_set`, the
+upload in chunks, `start`, polling, the stems, `DELETE`. Idempotency-Key:
+`<sha256>:prepare:<model_set>`.
+
+- **Upload**: the original as it is, 1 or 2 channels, the formats and limits of a separation
+  (`stems` is `null`). Nothing else is uploaded for this track.
+- **Work**, in the one worker of section 4, on one GPU, two threads side by side:
+  1. the **grid thread**: Beat This! (beats, downbeats, tempo) and CUE-DETR (cues) on the
+     original, as an analysis of the mix does (section 3.10), but without events;
+  2. the **separation**, as a `separate` job of the same `model_set` (same stems, same files,
+     same `gain`), then the stems are written;
+  3. when both are through: the A³ event rules on the **separated stems** (the stems as written,
+     after `gain`) on the grid of step 1. These are events from stems: full confidence, not the
+     0.7 of a mix analysis.
+- **Partial result**: as soon as the grid thread is through, the status carries
+  `partial_analysis` (`bytes`, `sha256`) and `GET /v1/jobs/{job}/analysis` serves the grid
+  document: the `analysis` shape with `complete` `false` and `events` `[]`; `tempo`, `beats`,
+  `downbeats`, `cues` and `warnings` are final (the final document repeats them unchanged). The
+  separation usually still runs then (`stage` shows its model).
+- **Final result**, in `done`: `result` carries everything of a separation (`stem_names`,
+  `files`, `sample_rate`, `gain`, `residual_db`) and `result.analysis` describes the final
+  document (`complete` `true`, `events` filled); `partial_analysis` is `null` again. The stems are
+  downloaded as in section 3.8, the final document from `GET .../analysis`.
+- **`GET .../analysis`** on a prepare job: `200` with the grid document while `running` once
+  `partial_analysis` is set, `200` with the final document in `done`, `409 wrong_state` otherwise.
+  The `ETag` is the SHA-256 of the body served. A client that polled `partial_analysis` and gets
+  another `ETag` got the final document (the job reached `done` in between): `complete` says
+  which, both are valid.
+- **`stage`**, for display only: `decoding`, the separation's stages (`model 1/3 (...)`),
+  `writing stems`, `events`. `progress` is the separation's, scaled to 0..0.9; `writing stems` is
+  0.9, `events` 0.95, `done` 1.
+- **Failures**: one job, one outcome. A failing separation fails the job (section 7.2 codes, as a
+  separation). A failing beat tracker fails the job at once, without waiting for the separation
+  (the separation stops at its next model, as after a `DELETE`); its code is that of section 7.2
+  (`gpu_out_of_memory`, `weights_download_failed`, `internal`). A failing cue model costs only the
+  cues (`cues` `[]`, a line in `warnings`), as in section 3.10. A failed job keeps nothing: an
+  `analysis` already fetched stays valid for the client, but `GET .../analysis` is then
+  `409 wrong_state`. A result that breaks the `analysis` shape is `broken_output`.
+- **Timeout**: `job_timeout_seconds` counts the whole job, separation and analysis.
+- **Discovery**: a server of API 1.2 or later with an analyzer (`analyzers` not empty in
+  `/v1/info`) takes prepare jobs; without one, `POST /v1/jobs` answers `400 bad_request`.
+
+Cost, compared with 1.1 (a `separate` job, then an `analyze` job of the four stems as an
+8-channel upload): the GPU container is the same and is held from the first chunk to the last
+download, so its cost is wall time. A prepare job saves the second upload (four stereo stems,
+about four times the original's bytes, received while the GPU container runs), the second
+decode, and the second Beat This!/CUE-DETR pass; the grid thread runs inside the separation's
+time, and the events add the CPU time of the feature code (about 6 s for an 8-minute set). Per
+track: about `T_separation + 6 s` instead of `T_separation + T_upload_of_stems + T_analysis`.
+None of these figures is measured on Modal yet (`cost_hint.measured` stays `false`); GPU memory
+for the two models beside the separation is about 1 GB, inside the 24 GB of an A10 or L4, also
+unmeasured.
 
 ## 4. Job states
 
@@ -366,7 +433,10 @@ done / failed / cancelled --(result_ttl_seconds, DELETE)--> deleted (404)
 ```
 
 - One GPU worker per server process: jobs run one at a time, in the order of their `start`.
-  More GPUs are more servers.
+  More GPUs are more servers. A prepare job runs its grid thread beside its separation inside
+  that one worker's turn (section 3.11); it never runs beside another job.
+- No new states for a prepare job: its partial result is a field of `running`
+  (`partial_analysis`).
 - `failed` always carries `error`; `cancelled` carries `error.code` `cancelled`; `done` carries
   `result`; no other state carries either.
 
@@ -377,6 +447,7 @@ done / failed / cancelled --(result_ttl_seconds, DELETE)--> deleted (404)
   the bytes the server checks. The server decodes with `transport.decode_upload` (soundfile).
 - **Analysis upload** (1.1): the mix as above, or the four stems as one file of 8 channels in
   the same formats (section 3.10).
+- **Prepare upload** (1.2): the original, as for a separation (section 3.11).
 - **Stems**: four 24-bit FLAC files, 44100 Hz, stereo, in the bus order of the set's stem names.
   The download file name is `"<n> - <name>.flac"` (e.g. `1 - low.flac`).
 - Stem names per set come from the registry: sets of type `SpatialSet` use
@@ -386,7 +457,8 @@ done / failed / cancelled --(result_ttl_seconds, DELETE)--> deleted (404)
 ## 6. Idempotency
 
 - `Idempotency-Key: <sha256>:<model_set>` on `POST /v1/jobs`, where both parts are the body's
-  values (`<sha256>:analyze` for an analysis). Missing, or not equal to the body's values:
+  values (`<sha256>:analyze` for an analysis, `<sha256>:prepare:<model_set>` for a prepare
+  job). Missing, or not equal to the body's values:
   `400 bad_request`.
 - While a job with that key exists and is `uploading`, `queued`, `running` or `done`, the same
   request returns that job with `200` (a client that lost the `201` does not pay twice; a track
@@ -459,7 +531,7 @@ A transient job error means: a new job for the same track may succeed. The clien
 
 ## 8. Timeouts and limits
 
-- Server: a separation stops after `job_timeout_seconds` (1800, as `modal_app.separate`'s
+- Server: a separation (and a whole prepare job) stops after `job_timeout_seconds` (1800, as `modal_app.separate`'s
   `timeout=1800`); an `uploading` job without a chunk for `upload_idle_seconds` (600) is deleted;
   a terminal job is deleted `result_ttl_seconds` (3600) after it got there, or at `DELETE`.
   A weights download read that stalls 60 s fails (`runner.DOWNLOAD_TIMEOUT_SECONDS`).
@@ -567,6 +639,16 @@ under `exchanges` with the `api` version beside it. An exchange:
 - `POST /v1/warm` (plan section B) is left out of v1 (section 10).
 
 ## 13. Changes
+
+### 1.2 (2026-12-21)
+
+- The prepare job (section 3.11): `kind` `prepare` in `create_job_request`, `job` and `status`;
+  Idempotency-Key `<sha256>:prepare:<model_set>`; `partial_analysis` in `status`; `complete` in
+  `analysis`; `GET .../analysis` answers a running prepare job once its grid is in; stems of a
+  prepare job download as those of a separation. `transcript-prepare.json` among the fixtures.
+- Old clients are not supported beside it (decided 2026-12-21: files and clients of 1.1 are
+  discarded); 1.2 stays a minor version only because everything it adds is an addition. A client
+  built for 1.2 refuses a 1.1 server by the rule of section 9.
 
 ### 1.1 (2026-12-17)
 

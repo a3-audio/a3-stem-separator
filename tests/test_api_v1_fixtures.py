@@ -475,5 +475,61 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(last["response"]["status"], 204)
 
 
+class PrepareTranscriptTest(unittest.TestCase):
+    """transcript-prepare.json (1.2): one upload, the grid before the stems, everything at done."""
+
+    def setUp(self):
+        self.steps = load_json(EXAMPLES / "transcript-prepare.json")["exchanges"]
+
+    def statuses(self) -> list[dict]:
+        return [s["response"]["json"] for s in self.steps
+                if s["response"].get("shape") == "status"]
+
+    def analyses(self) -> list[tuple[dict, dict]]:
+        return [(s["response"]["headers"], s["response"]["json"]) for s in self.steps
+                if s["response"].get("shape") == "analysis"]
+
+    def test_one_upload_of_the_original_under_a_prepare_key(self):
+        creates = [s for s in self.steps if s["request"]["path"] == "/v1/jobs"]
+        self.assertEqual(len(creates), 1)
+        body = creates[0]["request"]["json"]
+        self.assertEqual((body["kind"], body["stems"]), ("prepare", None))
+        self.assertIn(body["model_set"], MODEL_SETS)
+        self.assertEqual(creates[0]["request"]["headers"]["Idempotency-Key"],
+                         f"{body['sha256']}:prepare:{body['model_set']}")
+        uploads = [s for s in self.steps if s["request"]["method"] == "PUT"]
+        self.assertEqual(sum(s["request"]["binary"]["bytes"] for s in uploads), body["bytes"])
+
+    def test_the_grid_comes_while_running_and_the_events_at_done(self):
+        partial = [s for s in self.statuses() if s["partial_analysis"] is not None]
+        self.assertTrue(partial)
+        self.assertTrue(all(s["state"] == "running" and s["result"] is None for s in partial))
+        (grid_headers, grid), (final_headers, final) = self.analyses()
+        self.assertEqual((grid["complete"], grid["events"]), (False, []))
+        self.assertTrue(final["complete"])
+        self.assertTrue(final["events"])
+        same = ("tempo", "beats", "downbeats", "cues", "warnings")
+        self.assertEqual({k: grid[k] for k in same}, {k: final[k] for k in same})
+        self.assertEqual(grid_headers["ETag"], f'"{partial[0]["partial_analysis"]["sha256"]}"')
+        done = self.statuses()[-1]
+        self.assertEqual(done["state"], "done")
+        self.assertIsNone(done["partial_analysis"])
+        self.assertEqual(final_headers["ETag"], f'"{done["result"]["analysis"]["sha256"]}"')
+        self.assertEqual(done["result"]["analysis"]["events"], len(final["events"]))
+
+    def test_the_analysis_bodies_hash_to_their_etags(self):
+        import hashlib
+        for headers, body in self.analyses():
+            text = json.dumps(body, allow_nan=False).encode()
+            self.assertEqual(headers["ETag"], f'"{hashlib.sha256(text).hexdigest()}"')
+
+    def test_only_prepare_statuses_carry_a_partial_analysis(self):
+        for label, pair in exchanges():
+            if pair["response"].get("shape") == "status":
+                body = pair["response"]["json"]
+                if body["partial_analysis"] is not None:
+                    self.assertEqual((body["kind"], body["state"]), ("prepare", "running"), label)
+
+
 if __name__ == "__main__":
     unittest.main()

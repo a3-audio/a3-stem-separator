@@ -1,0 +1,552 @@
+{
+  "description": "One prepare job (API 1.2): the original uploaded once; the grid is readable while the separation runs; stems and events at done. Stem sizes and hashes are placeholders (SHA-256 of fixed labels); the upload hash too.",
+  "api": {
+    "major": 1,
+    "minor": 2
+  },
+  "exchanges": [
+    {
+      "description": "create a prepare job: one upload of the original, separation and analysis together",
+      "request": {
+        "method": "POST",
+        "path": "/v1/jobs",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "1f74e65fa3c51b1aeb96cad7247d0295d7b53040ca6ba7a03d28a36a7d6bc8e7:prepare:space4"
+        },
+        "shape": "create_job_request",
+        "json": {
+          "kind": "prepare",
+          "model_set": "space4",
+          "bytes": 1306,
+          "sha256": "1f74e65fa3c51b1aeb96cad7247d0295d7b53040ca6ba7a03d28a36a7d6bc8e7",
+          "format": "flac",
+          "stems": null
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "Location": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0"
+        },
+        "shape": "job",
+        "json": {
+          "job": "j_1990684113062a8ed6bb1b2e87f688b0",
+          "kind": "prepare",
+          "state": "uploading",
+          "chunk_bytes": 33554432,
+          "upload_offset": 0,
+          "expires_at": "2026-11-30T20:10:00Z"
+        }
+      }
+    },
+    {
+      "description": "the original as one chunk",
+      "request": {
+        "method": "PUT",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/upload",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET",
+          "Content-Type": "application/octet-stream",
+          "Content-Range": "bytes 0-1305/1306"
+        },
+        "binary": {
+          "bytes": 1306,
+          "note": "the whole stereo FLAC, the only upload of this track"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {
+          "Upload-Offset": "1306"
+        }
+      }
+    },
+    {
+      "description": "start",
+      "request": {
+        "method": "POST",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/start",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 202,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_1990684113062a8ed6bb1b2e87f688b0",
+          "kind": "prepare",
+          "state": "queued",
+          "stage": "queued",
+          "progress": 0.0,
+          "queue_position": 0,
+          "upload_offset": 1306,
+          "audio_seconds": 8.0,
+          "model_set": "space4",
+          "partial_analysis": null,
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "running: the separation's first model, the grid not in yet",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_1990684113062a8ed6bb1b2e87f688b0",
+          "kind": "prepare",
+          "state": "running",
+          "stage": "model 1/3 (scnet_xl_ihf)",
+          "progress": 0.0,
+          "queue_position": 0,
+          "upload_offset": 1306,
+          "audio_seconds": 8.0,
+          "model_set": "space4",
+          "partial_analysis": null,
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "the grid is not in yet: no analysis",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/analysis",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "error",
+        "json": {
+          "error": {
+            "code": "wrong_state",
+            "message": "the job is running and its grid is not ready",
+            "transient": false
+          }
+        }
+      }
+    },
+    {
+      "description": "the grid is in while the separation runs its second model",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_1990684113062a8ed6bb1b2e87f688b0",
+          "kind": "prepare",
+          "state": "running",
+          "stage": "model 2/3 (mdx23c_drumsep_6stem)",
+          "progress": 0.3,
+          "queue_position": 0,
+          "upload_offset": 1306,
+          "audio_seconds": 8.0,
+          "model_set": "space4",
+          "partial_analysis": {
+            "bytes": 469,
+            "sha256": "4a4d217c708ecd45fb17394348637cb787e81271f6b53470321b9b3813caacac"
+          },
+          "result": null,
+          "error": null,
+          "expires_at": null
+        }
+      }
+    },
+    {
+      "description": "the grid: tempo, beats, downbeats, cues; no events yet",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/analysis",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "ETag": "\"4a4d217c708ecd45fb17394348637cb787e81271f6b53470321b9b3813caacac\""
+        },
+        "shape": "analysis",
+        "json": {
+          "schema": 1,
+          "analyzer": {
+            "name": "a3-analyze",
+            "version": "1",
+            "beats": "beat-this",
+            "events": "a3-features-1",
+            "cues": "cue-detr@caca89a"
+          },
+          "tempo": {
+            "bpm": 128.0,
+            "confidence": 0.97
+          },
+          "beats": [
+            0.12,
+            0.589,
+            1.058,
+            1.526,
+            1.995,
+            2.464,
+            2.933,
+            3.401,
+            3.87,
+            4.339,
+            4.808,
+            5.276,
+            5.745,
+            6.214,
+            6.683,
+            7.151
+          ],
+          "downbeats": [
+            0.12,
+            1.995,
+            3.87,
+            5.745
+          ],
+          "events": [],
+          "cues": [
+            {
+              "time": 3.87,
+              "bar": 2,
+              "kind": "cue",
+              "confidence": 0.71
+            }
+          ],
+          "complete": false,
+          "warnings": []
+        }
+      }
+    },
+    {
+      "description": "done: stems, and the events from the stems",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8"
+        },
+        "shape": "status",
+        "json": {
+          "job": "j_1990684113062a8ed6bb1b2e87f688b0",
+          "kind": "prepare",
+          "state": "done",
+          "stage": "done",
+          "progress": 1.0,
+          "queue_position": null,
+          "upload_offset": 1306,
+          "audio_seconds": 8.0,
+          "model_set": "space4",
+          "partial_analysis": null,
+          "result": {
+            "stem_names": [
+              "low",
+              "tops",
+              "music",
+              "vocals"
+            ],
+            "files": [
+              {
+                "n": 1,
+                "name": "low",
+                "bytes": 1000001,
+                "sha256": "0c149a5fbd0e88a384ac9c4c5689c9534ac8ef61ea3b4b08d2071ff879a43021"
+              },
+              {
+                "n": 2,
+                "name": "tops",
+                "bytes": 1000002,
+                "sha256": "f7b45f08e942d223992ebff1be5019f2ea6d793f57b4a264908216250a3ac5db"
+              },
+              {
+                "n": 3,
+                "name": "music",
+                "bytes": 1000003,
+                "sha256": "53dd54aef47d365ca4fdb2468792044ac5359f1bdba1c88f166daf9cddfd35d6"
+              },
+              {
+                "n": 4,
+                "name": "vocals",
+                "bytes": 1000004,
+                "sha256": "81dfdc0131d16551db020f31794065206f03e3cb67b8d3b0de1b9c5cce1ee9e8"
+              }
+            ],
+            "sample_rate": 44100,
+            "gain": 1.0,
+            "gpu_seconds": 540.0,
+            "gpu": "NVIDIA A10",
+            "residual_db": -112.4,
+            "analysis": {
+              "bytes": 1072,
+              "sha256": "e490ee96b0d5b62ed272166c4b3de4de67f519c7bf8c060f1d47c5cf09ec2616",
+              "events": 3
+            }
+          },
+          "error": null,
+          "expires_at": "2026-11-30T21:09:30Z"
+        }
+      }
+    },
+    {
+      "description": "the final analysis: the same grid, now with events",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/analysis",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json; charset=utf-8",
+          "ETag": "\"e490ee96b0d5b62ed272166c4b3de4de67f519c7bf8c060f1d47c5cf09ec2616\""
+        },
+        "shape": "analysis",
+        "json": {
+          "schema": 1,
+          "analyzer": {
+            "name": "a3-analyze",
+            "version": "1",
+            "beats": "beat-this",
+            "events": "a3-features-1",
+            "cues": "cue-detr@caca89a"
+          },
+          "tempo": {
+            "bpm": 128.0,
+            "confidence": 0.97
+          },
+          "beats": [
+            0.12,
+            0.589,
+            1.058,
+            1.526,
+            1.995,
+            2.464,
+            2.933,
+            3.401,
+            3.87,
+            4.339,
+            4.808,
+            5.276,
+            5.745,
+            6.214,
+            6.683,
+            7.151
+          ],
+          "downbeats": [
+            0.12,
+            1.995,
+            3.87,
+            5.745
+          ],
+          "events": [
+            {
+              "kind": "build-up",
+              "start": 0.12,
+              "end": 3.87,
+              "start_bar": 0,
+              "end_bar": 2,
+              "confidence": 0.74,
+              "evidence": {
+                "level_rise_db": 7.2,
+                "centroid_rise_octaves": 1.1,
+                "rising_share": 1.0,
+                "vocals_presence": 0.0
+              }
+            },
+            {
+              "kind": "roll",
+              "start": 1.995,
+              "end": 3.87,
+              "start_bar": 1,
+              "end_bar": 2,
+              "confidence": 0.83,
+              "evidence": {
+                "onset_density_per_beat": [
+                  2,
+                  4,
+                  8
+                ],
+                "roll_start_s": 2.464,
+                "roll_end_s": 3.401,
+                "vocals_presence": 0.0
+              }
+            },
+            {
+              "kind": "drop",
+              "start": 3.87,
+              "end": 7.62,
+              "start_bar": 2,
+              "end_bar": 4,
+              "confidence": 0.88,
+              "evidence": {
+                "bass_energy_rise_db": 18.4,
+                "cut_beats": 1,
+                "vocals_presence": 1.0
+              }
+            }
+          ],
+          "cues": [
+            {
+              "time": 3.87,
+              "bar": 2,
+              "kind": "cue",
+              "confidence": 0.71
+            }
+          ],
+          "complete": true,
+          "warnings": []
+        }
+      }
+    },
+    {
+      "description": "stem 1, whole",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/stems/1",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"0c149a5fbd0e88a384ac9c4c5689c9534ac8ef61ea3b4b08d2071ff879a43021\"",
+          "Content-Disposition": "attachment; filename=\"1 - low.flac\""
+        },
+        "binary": {
+          "bytes": 1000001,
+          "note": "24-bit FLAC"
+        }
+      }
+    },
+    {
+      "description": "stem 2, whole",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/stems/2",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"f7b45f08e942d223992ebff1be5019f2ea6d793f57b4a264908216250a3ac5db\"",
+          "Content-Disposition": "attachment; filename=\"2 - tops.flac\""
+        },
+        "binary": {
+          "bytes": 1000002,
+          "note": "24-bit FLAC"
+        }
+      }
+    },
+    {
+      "description": "stem 3, whole",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/stems/3",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"53dd54aef47d365ca4fdb2468792044ac5359f1bdba1c88f166daf9cddfd35d6\"",
+          "Content-Disposition": "attachment; filename=\"3 - music.flac\""
+        },
+        "binary": {
+          "bytes": 1000003,
+          "note": "24-bit FLAC"
+        }
+      }
+    },
+    {
+      "description": "stem 4, whole",
+      "request": {
+        "method": "GET",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0/stems/4",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "audio/flac",
+          "Accept-Ranges": "bytes",
+          "ETag": "\"81dfdc0131d16551db020f31794065206f03e3cb67b8d3b0de1b9c5cce1ee9e8\"",
+          "Content-Disposition": "attachment; filename=\"4 - vocals.flac\""
+        },
+        "binary": {
+          "bytes": 1000004,
+          "note": "24-bit FLAC"
+        }
+      }
+    },
+    {
+      "description": "done with it",
+      "request": {
+        "method": "DELETE",
+        "path": "/v1/jobs/j_1990684113062a8ed6bb1b2e87f688b0",
+        "headers": {
+          "Authorization": "Bearer PLACEHOLDER-TOKEN-NOT-A-SECRET"
+        }
+      },
+      "response": {
+        "status": 204,
+        "headers": {}
+      }
+    }
+  ]
+}
