@@ -191,7 +191,7 @@ no file names. Modal routes payloads above 2 MiB — every track — through its
 the US, and its retention for that storage is not stated on its data-residency page. Read Modal's
 current statement on this before uploading material that must not leave your hands.
 
-## Analyze: beats, events and cues (service API 1.1)
+## Analyze: beats, events and cues (service API 1.2)
 
 The HTTP service (`service/`, API in [`service/api-v1.md`](service/api-v1.md) section 3.10) also
 runs an **analyze** job beside the separation, for A3 Tunes: beats, downbeats and tempo from
@@ -217,6 +217,16 @@ checked against their pinned sha256. CPU time for the features and rules: about 
 8-minute set; Beat This! and CUE-DETR (about 5 s a track on a T4 in the evaluation) are
 measured on the GPU at the first deploy.
 
+### Prepare: one upload for everything (API 1.2)
+
+A **prepare** job ([`service/api-v1.md`](service/api-v1.md) section 3.11) takes the original once
+and does both: in the one worker, Beat This! and CUE-DETR run on the original in a second thread
+while the separation runs, and their grid is served at once (`partial_analysis` in the status,
+`GET .../analysis` with `complete: false`); when the stems are written, the event rules run on
+them (full confidence) on that grid, and the job is `done` with stems and the final analysis.
+Nothing is uploaded a second time. GPU time per track is about the separation's plus a few
+seconds of CPU for the events (unmeasured on Modal).
+
 ### Deploy (maintainer)
 
 Nothing of this runs on Modal until the image is rebuilt and deployed again: the cue model needs
@@ -231,7 +241,7 @@ git tag "v$VERSION" && git push origin "v$VERSION"     # publishes the image (im
 A3SEP_IMAGE="ghcr.io/a3-audio/a3-stem-separator:$VERSION" modal deploy service/modal_serve.py
 ```
 
-Then `GET /v1/info` must report `"api": {"major": 1, "minor": 1}` and one entry in `analyzers`
+Then `GET /v1/info` must report `"api": {"major": 1, "minor": 2}` and one entry in `analyzers`
 with `"cues": "cue-detr@caca89a"`, and the first analysis must come back without `warnings`.
 The CLI's own Modal app (`modal_app.py`, `modal deploy modal_app.py`) carries the same packages
 in its image too but has no analyze function; Tunes reaches the analysis only through the service.
