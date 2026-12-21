@@ -17,7 +17,7 @@ from tests.test_service_jobs import StoreTestCase
 
 
 def grid_of(result: dict) -> dict:
-    return {**result, "events": [], "complete": False}
+    return {**result, "events": [], "curves": None, "complete": False}
 
 
 def final_of(result: dict) -> dict:

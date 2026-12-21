@@ -33,6 +33,9 @@ class FrameFeatures:
     centroid_hz: np.ndarray  # spectral centroid; 0 for a silent frame
     roll_flux: np.ndarray  # positive magnitude change in ROLL_BAND (onset strength);
     # linear, not log: a hit after silence would otherwise dwarf the hits inside a dense roll
+    flux: np.ndarray  # positive magnitude change over the whole spectrum (any attack)
+    flatness: np.ndarray  # geometric over arithmetic mean of the power spectrum, 0..1;
+    # near 1 for noise, near 0 for a tone, 0 for a silent frame
 
 
 def to_mono(audio: np.ndarray) -> np.ndarray:
@@ -73,8 +76,9 @@ def frame_features(signal: np.ndarray, sample_rate: int) -> FrameFeatures:
     freqs = np.fft.rfftfreq(size, 1 / sample_rate)
     low = (freqs >= LOW_BAND[0]) & (freqs <= LOW_BAND[1])
     roll = (freqs >= ROLL_BAND[0]) & (freqs <= ROLL_BAND[1])
-    parts = {"low": [], "total": [], "centroid": [], "flux": []}
+    parts = {"low": [], "total": [], "centroid": [], "flux": [], "broad": [], "flat": []}
     previous = np.zeros((1, int(roll.sum())))  # silence before the track: a hit at 0 s counts
+    previous_all = np.zeros((1, len(freqs)))
     for _, power in _power_blocks(signal, size, hop):
         total = power.sum(axis=1)
         parts["low"].append(power[:, low].mean(axis=1))
@@ -82,15 +86,34 @@ def frame_features(signal: np.ndarray, sample_rate: int) -> FrameFeatures:
         centroid = power @ freqs / np.maximum(total, _EPS)
         parts["centroid"].append(np.where(total > _EPS, centroid, 0.0))
         roll_magnitude = np.sqrt(power[:, roll])
-        rises = np.maximum(np.diff(np.vstack([previous, roll_magnitude]), axis=0), 0.0).sum(axis=1)
+        rises = _rises(previous, roll_magnitude)
         parts["flux"].append(rises)
         previous = roll_magnitude[-1:]
+        magnitude = np.sqrt(power)
+        parts["broad"].append(_rises(previous_all, magnitude))
+        previous_all = magnitude[-1:]
+        parts["flat"].append(_flatness(power, total))
     count = sum(len(item) for item in parts["total"])
     return FrameFeatures(times=np.arange(count) * hop / sample_rate,
                          low_power=np.concatenate(parts["low"]),
                          total_power=np.concatenate(parts["total"]),
                          centroid_hz=np.concatenate(parts["centroid"]),
-                         roll_flux=np.concatenate(parts["flux"]))
+                         roll_flux=np.concatenate(parts["flux"]),
+                         flux=np.concatenate(parts["broad"]),
+                         flatness=np.concatenate(parts["flat"]))
+
+
+def _rises(previous: np.ndarray, magnitude: np.ndarray) -> np.ndarray:
+    return np.maximum(np.diff(np.vstack([previous, magnitude]), axis=0), 0.0).sum(axis=1)
+
+
+def _flatness(power: np.ndarray, total: np.ndarray) -> np.ndarray:
+    # The floor keeps one empty bin from pulling a frame to 0; it sits 200 dB under the mean.
+    mean = total / power.shape[1]
+    floor = np.maximum(mean, _EPS)[:, None] * 1e-20
+    geometric = np.exp(np.mean(np.log(np.maximum(power, floor)), axis=1))
+    flat = geometric / np.maximum(mean, _EPS)
+    return np.where(total > _EPS, np.clip(flat, 0.0, 1.0), 0.0)
 
 
 def _moving(reduce, values: np.ndarray, width: int) -> np.ndarray:
@@ -157,6 +180,15 @@ def mean_per_interval(values: np.ndarray, times: np.ndarray, edges: np.ndarray,
     sums = np.bincount(index[inside], weights=values[inside], minlength=count)
     numbers = np.bincount(index[inside], minlength=count)
     return np.where(numbers > 0, sums / np.maximum(numbers, 1), 0.0)
+
+
+def power_weighted_per_interval(values: np.ndarray, power: np.ndarray, times: np.ndarray,
+                                edges: np.ndarray, margin: float = 0.0) -> np.ndarray:
+    """Mean of a frame value weighted by the frame's power, so quiet frames (tails, gaps) do not
+    decide the interval's brightness; 0 for a silent interval."""
+    weighted = mean_per_interval(values * power, times, edges, margin)
+    total = mean_per_interval(power, times, edges, margin)
+    return np.where(total > 0, weighted / np.maximum(total, 1e-30), 0.0)
 
 
 def to_db(power: np.ndarray) -> np.ndarray:

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The analyze job's result: beats, tempo, events and cues as the JSON A3 Tunes reads (schema 1).
+"""The analyze job's result: beats, tempo, events, cues and, from stems, the per-beat curves
+(analysis/curves.py) as the JSON A3 Tunes reads (schema 1).
 
 A prepare job (API 1.2) makes the same document in two halves: `analyze_grid` on the original,
 then `add_events` on the separated stems.
@@ -16,6 +17,7 @@ from typing import Callable
 import numpy as np
 
 from stemseparator.analysis import cues as cue_model
+from stemseparator.analysis import curves as curve_model
 from stemseparator.analysis import events as rules
 from stemseparator.analysis import features as fx
 from stemseparator.analysis import track
@@ -91,12 +93,22 @@ def _events(mono_or_stems: dict | np.ndarray, sample_rate: int, beats: np.ndarra
 
 
 def _document(bpm: float, steady: float, beats, downbeats, found_events: list,
-              found_cues: list, warnings: list[str], complete: bool) -> dict:
+              found_cues: list, warnings: list[str], complete: bool,
+              found_curves: dict | None = None) -> dict:
     return {"schema": SCHEMA, "analyzer": dict(ANALYZER),
             "tempo": {"bpm": round(bpm, 2), "confidence": round(steady, 3)},
             "beats": _times(beats), "downbeats": _times(downbeats),
-            "events": found_events, "cues": found_cues, "complete": complete,
-            "warnings": warnings}
+            "events": found_events, "cues": found_cues, "curves": found_curves,
+            "complete": complete, "warnings": warnings}
+
+
+def _curves(stems: dict | None, sample_rate: int, beats: np.ndarray,
+            on_stage: StageFn) -> dict | None:
+    """Curves need the stems: a mix analysis has none."""
+    if stems is None:
+        return None
+    on_stage("curves", 0.92)
+    return curve_model.beat_curves(stems, sample_rate, beats)
 
 
 def _track_beats(beat_tracker: BeatTracker, mono: np.ndarray,
@@ -114,9 +126,11 @@ def analyze(audio: np.ndarray, sample_rate: int, stem_names, beat_tracker: BeatT
     beats, downbeats = _track_beats(beat_tracker, mono, sample_rate)
     bpm, steady = fx.tempo_from_beats(beats)
     found_events = _events(stems or mono, sample_rate, beats, downbeats, duration, on_stage)
+    found_curves = _curves(stems, sample_rate, beats, on_stage)
     on_stage("cues", 0.95)
     found_cues, warnings = _cues(cue_detector, mono, sample_rate, beats, downbeats)
-    return _document(bpm, steady, beats, downbeats, found_events, found_cues, warnings, True)
+    return _document(bpm, steady, beats, downbeats, found_events, found_cues, warnings, True,
+                     found_curves)
 
 
 def analyze_grid(audio: np.ndarray, sample_rate: int, beat_tracker: BeatTracker,
@@ -134,8 +148,9 @@ def analyze_grid(audio: np.ndarray, sample_rate: int, beat_tracker: BeatTracker,
 
 def add_events(grid: dict, stems: np.ndarray, stem_names, sample_rate: int,
                on_stage: StageFn = _ignore) -> dict:
-    """The second half of a prepare job: the events from the separated stems ((4, frames, 2),
-    named in that order) on the grid's beats, at full confidence. `grid` stays unchanged."""
+    """The second half of a prepare job: the events and curves from the separated stems
+    ((4, frames, 2), named in that order) on the grid's beats, events at full confidence.
+    `grid` stays unchanged."""
     stems = np.asarray(stems)
     if stems.ndim != 3 or stems.shape[0] != STEM_COUNT or len(stem_names) != STEM_COUNT:
         raise ValueError(f"four stems as (4, frames, channels) are expected, got "
@@ -146,7 +161,8 @@ def add_events(grid: dict, stems: np.ndarray, stem_names, sample_rate: int,
     downbeats = np.asarray(grid["downbeats"], dtype=np.float64)
     duration = stems.shape[1] / sample_rate
     found_events = _events(by_name, sample_rate, beats, downbeats, duration, on_stage)
-    return {**grid, "events": found_events, "complete": True}
+    found_curves = _curves(by_name, sample_rate, beats, on_stage)
+    return {**grid, "events": found_events, "curves": found_curves, "complete": True}
 
 
 def _cues(cue_detector: CueDetector, mono: np.ndarray, sample_rate: int, beats: np.ndarray,
@@ -233,9 +249,49 @@ def _check_cues(found) -> None:
         _fail("cues must be sorted by time")
 
 
+def _check_curve(values, beat_count: int, check, what: str) -> None:
+    if not isinstance(values, list) or len(values) != beat_count \
+            or not all(check(value) for value in values):
+        _fail(f"curves: {what} must be {beat_count} values")
+
+
+def _check_stem_curves(stem, beat_count: int) -> None:
+    if not isinstance(stem, dict) or not isinstance(stem.get("name"), str) \
+            or stem.get("role") not in track.ROLES:
+        _fail(f"curves: a stem needs a name and a role of {track.ROLES}")
+    label = stem["name"]
+    _check_curve(stem.get("level_db"), beat_count, _number, f"{label}.level_db")
+    _check_curve(stem.get("onsets"), beat_count, lambda n: _integer(n) and n >= 0,
+                 f"{label}.onsets (integers >= 0)")
+    _check_curve(stem.get("centroid_hz"), beat_count, lambda n: _number(n) and n >= 0,
+                 f"{label}.centroid_hz (>= 0)")
+    _check_curve(stem.get("flatness"), beat_count, _unit, f"{label}.flatness (0..1)")
+    if stem["role"] not in curve_model.PITCHED_ROLES:
+        if stem.get("pitch_hz") is not None:
+            _fail(f"curves: {label} has no pitch (null)")
+        return
+    _check_curve(stem.get("pitch_hz"), beat_count, lambda n: _number(n) and n >= 0,
+                 f"{label}.pitch_hz (>= 0)")
+
+
+def _check_curves(found, beats: list) -> None:
+    if found is None:
+        return
+    if not isinstance(found, dict):
+        _fail("curves must be an object or null")
+    beat_count = found.get("beat_count")
+    if not _integer(beat_count) or beat_count != len(beats):
+        _fail("curves.beat_count must be the number of beats")
+    stems = found.get("stems")
+    if not isinstance(stems, list) or len(stems) != STEM_COUNT:
+        _fail(f"curves.stems must list {STEM_COUNT} stems")
+    for stem in stems:
+        _check_stem_curves(stem, beat_count)
+
+
 def validate_result(result: dict) -> None:
-    """Raises ValueError where the result breaks the contract; `cues` and `warnings` may be
-    absent."""
+    """Raises ValueError where the result breaks the contract; `cues`, `curves` and `warnings`
+    may be absent."""
     if result.get("schema") != SCHEMA:
         _fail(f"schema must be {SCHEMA}")
     if not isinstance(result.get("analyzer"), dict):
@@ -255,6 +311,7 @@ def validate_result(result: dict) -> None:
     _check_order(found)
     if "cues" in result:
         _check_cues(result["cues"])
+    _check_curves(result.get("curves"), result["beats"])
     if not isinstance(result.get("complete", True), bool):
         _fail("complete must be a boolean")
     warnings = result.get("warnings", [])

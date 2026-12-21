@@ -67,9 +67,8 @@ def roles_from_mix(mix: np.ndarray) -> dict[str, np.ndarray | None]:
 
 
 def _bar_centroid(frames: fx.FrameFeatures, edges: np.ndarray) -> np.ndarray:
-    weighted = fx.mean_per_interval(frames.centroid_hz * frames.total_power, frames.times, edges)
-    power = fx.mean_per_interval(frames.total_power, frames.times, edges)
-    return np.where(power > 0, weighted / np.maximum(power, 1e-30), 0.0)
+    return fx.power_weighted_per_interval(frames.centroid_hz, frames.total_power, frames.times,
+                                          edges)
 
 
 def measure(roles: dict[str, np.ndarray | None], sample_rate: int, beats: np.ndarray,

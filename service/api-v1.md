@@ -319,7 +319,7 @@ chunks, `start`, polling, `DELETE`. Idempotency-Key: `<sha256>:analyze`. What is
 
 The worker runs Beat This! (beats and downbeats), the A³ event rules and CUE-DETR (hot-cue
 suggestions on phrase starts, snapped to the downbeats); `stage` reads `beats`, `features`,
-`events`, `cues`. A failing cue model does not fail the job: `cues` is then empty and
+`events`, `curves` (an analysis of stems only), `cues`. A failing cue model does not fail the job: `cues` is then empty and
 `warnings` names the failure (the details stay in the server log). When the job is `done`,
 `GET /v1/jobs/{job}/analysis` answers `200` with the result (`Content-Type: application/json;
 charset=utf-8`, `ETag: "<result.analysis.sha256>"`).
@@ -330,6 +330,13 @@ All times are seconds from the start of the uploaded audio; bars count from 0 at
 downbeat. Every event starts and ends on a downbeat: `start` is `downbeats[start_bar]`, `end` is
 `downbeats[end_bar]` (or the end of the last bar). Events are sorted by `start`; two events of
 one kind never overlap. Tunes reads events with `confidence` >= 0.5.
+
+An analysis of the four stems also carries `curves` (1.2): what each stem does on every beat of
+`beats`, the measurements the event and choreography rules read. Beat `i` is the interval from
+`beats[i]` to `beats[i+1]`; the last beat is closed by the median beat spacing. Numbers are
+rounded to two decimals, `onsets` are integers. Signal processing, no model
+(`analysis/curves.py`); pitch is YIN on the stem at about 11 kHz. About 14 bytes per beat and
+stem: some 110 KB for an 8-minute set at 128 BPM. An analysis of the mix has `curves` `null`.
 
 <!-- shape: analysis -->
 | Field | Type | Meaning |
@@ -359,6 +366,16 @@ one kind never overlap. Tunes reads events with `confidence` >= 0.5.
 | `cues[].bar` | integer | 0-based bar |
 | `cues[].kind` | string | `cue` |
 | `cues[].confidence` | number | 0..1, the cue model's own score (not scaled per track) |
+| `curves` | object or null | per-beat curves of the stems (1.2): one sample per entry of `beats`, below; `null` without stems (an analysis of the mix, the grid document of a prepare job). A reader MUST accept it absent or `null` |
+| `curves.beat_count` | integer | the number of `beats`; every array below has this many entries |
+| `curves.stems` | array | the four stems in the order the job named them (`stems` of the upload, or the model set's) |
+| `curves.stems[].name` | string | the stem's name, e.g. `low` |
+| `curves.stems[].role` | string | `bass`, `drums`, `music` or `vocals` (section 3.10) |
+| `curves.stems[].level_db` | array of number | mean power in dB; `-120` for silence. Relative, not dBFS: compare beats and stems of one track |
+| `curves.stems[].onsets` | array of integer | attacks in the beat (from 25 ms before it to 25 ms before the next); two attacks closer than 35 ms count once |
+| `curves.stems[].centroid_hz` | array of number | spectral centroid weighted by frame power (brightness), Hz; `0` for silence |
+| `curves.stems[].flatness` | array of number | spectral flatness weighted by frame power, 0..1: near 0 for a tone, 0.5 and above for noise; `0` for silence |
+| `curves.stems[].pitch_hz` | array of number or null | `music` and `vocals` only (`null` for the others): the dominant pitch in Hz, 50..1000, the median of the beat's voiced frames; `0` where under half of the beat is voiced (silence, noise, drums, chords without a common period) |
 | `complete` | boolean | `true` for a finished analysis; `false` only for the grid of a prepare job that still runs (section 3.11): `events` is then empty, everything else final. A reader MUST take it absent as `true` |
 | `warnings` | array of string | what went wrong without failing the analysis, e.g. `cues: <error>` when the cue model failed (then `cues` is empty, the rest stands); empty normally. A reader MUST accept it absent |
 
@@ -377,17 +394,19 @@ upload in chunks, `start`, polling, the stems, `DELETE`. Idempotency-Key:
      original, as an analysis of the mix does (section 3.10), but without events;
   2. the **separation**, as a `separate` job of the same `model_set` (same stems, same files,
      same `gain`), then the stems are written;
-  3. when both are through: the A³ event rules on the **separated stems** (the stems as written,
-     after `gain`) on the grid of step 1. These are events from stems: full confidence, not the
-     0.7 of a mix analysis.
+  3. when both are through: the A³ event rules and the per-beat `curves` on the **separated
+     stems** (the stems as written, after `gain`) on the grid of step 1. These are events from
+     stems: full confidence, not the 0.7 of a mix analysis.
 - **Partial result**: as soon as the grid thread is through, the status carries
   `partial_analysis` (`bytes`, `sha256`) and `GET /v1/jobs/{job}/analysis` serves the grid
-  document: the `analysis` shape with `complete` `false` and `events` `[]`; `tempo`, `beats`,
+  document: the `analysis` shape with `complete` `false`, `events` `[]` and `curves` `null`;
+  `tempo`, `beats`,
   `downbeats`, `cues` and `warnings` are final (the final document repeats them unchanged). The
   separation usually still runs then (`stage` shows its model).
 - **Final result**, in `done`: `result` carries everything of a separation (`stem_names`,
   `files`, `sample_rate`, `gain`, `residual_db`) and `result.analysis` describes the final
-  document (`complete` `true`, `events` filled); `partial_analysis` is `null` again. The stems are
+  document (`complete` `true`, `events` and `curves` filled); `partial_analysis` is `null`
+  again. The stems are
   downloaded as in section 3.8, the final document from `GET .../analysis`.
 - **`GET .../analysis`** on a prepare job: `200` with the grid document while `running` once
   `partial_analysis` is set, `200` with the final document in `done`, `409 wrong_state` otherwise.
@@ -413,8 +432,9 @@ Cost, compared with 1.1 (a `separate` job, then an `analyze` job of the four ste
 download, so its cost is wall time. A prepare job saves the second upload (four stereo stems,
 about four times the original's bytes, received while the GPU container runs), the second
 decode, and the second Beat This!/CUE-DETR pass; the grid thread runs inside the separation's
-time, and the events add the CPU time of the feature code (about 6 s for an 8-minute set). Per
-track: about `T_separation + 6 s` instead of `T_separation + T_upload_of_stems + T_analysis`.
+time, and the events and curves add the CPU time of the feature code (about 6 s for the
+events and 12 s for the curves of an 8-minute set; the curves measured at 3 s for 2 minutes of
+four 44.1 kHz stems on a laptop CPU). Per track: about `T_separation + 18 s` instead of `T_separation + T_upload_of_stems + T_analysis`.
 None of these figures is measured on Modal yet (`cost_hint.measured` stays `false`); GPU memory
 for the two models beside the separation is about 1 GB, inside the 24 GB of an A10 or L4, also
 unmeasured.
@@ -642,6 +662,10 @@ under `exchanges` with the `api` version beside it. An exchange:
 
 ### 1.2 (2026-12-21)
 
+- `curves` in `analysis` (section 3.10): per-beat level, onsets, brightness, flatness and, for
+  `music` and `vocals`, pitch of each stem; `null` in the grid document and in an analysis of the
+  mix. `stage` `curves` in an analyze job of stems. Added to 1.2 before it was released, so
+  1.2 stays the minor (nothing of 1.2 was deployed to clients that would miss it).
 - The prepare job (section 3.11): `kind` `prepare` in `create_job_request`, `job` and `status`;
   Idempotency-Key `<sha256>:prepare:<model_set>`; `partial_analysis` in `status`; `complete` in
   `analysis`; `GET .../analysis` answers a running prepare job once its grid is in; stems of a

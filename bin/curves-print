@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Raphael Eismann
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Print the per-beat curves of four stems, to check them by ear against the track.
+
+  curves-print low.flac tops.flac music.flac vocals.flac --analysis analysis.json
+  curves-print low.flac tops.flac music.flac vocals.flac --bpm 128 --first 0.12 [--png out.png]
+
+The stems in the order low, tops, music, vocals (any format soundfile reads); the beats from a
+server analysis document (its `beats`) or a steady grid. --png needs matplotlib (not a
+dependency of this repo; skipped with a note when it is missing).
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+import numpy as np  # noqa: E402
+import soundfile as sf  # noqa: E402
+
+from stemseparator.analysis import curves  # noqa: E402
+
+NAMES = ("low", "tops", "music", "vocals")
+KEYS = ("level_db", "onsets", "centroid_hz", "flatness", "pitch_hz")
+
+
+def _load(paths) -> tuple[dict, int]:
+    stems, rates = {}, set()
+    for name, path in zip(NAMES, paths):
+        audio, rate = sf.read(path, dtype="float64", always_2d=True)
+        stems[name], rates = audio.mean(axis=1), rates | {rate}
+    if len(rates) != 1:
+        sys.exit(f"the stems have different sample rates: {sorted(rates)}")
+    return stems, rates.pop()
+
+
+def _beats(args, duration: float) -> np.ndarray:
+    if args.analysis:
+        return np.asarray(json.loads(Path(args.analysis).read_text())["beats"], dtype=float)
+    return np.arange(args.first, duration, 60.0 / args.bpm)
+
+
+def _print(found: dict, beats: np.ndarray) -> None:
+    header = ["beat", "time"] + [f"{s['name']}.{k}" for s in found["stems"] for k in KEYS
+                                 if s[k] is not None]
+    print("\t".join(header))
+    for i, time in enumerate(beats):
+        row = [str(i), f"{time:.3f}"] + [str(s[k][i]) for s in found["stems"] for k in KEYS
+                                         if s[k] is not None]
+        print("\t".join(row))
+
+
+def _png(found: dict, beats: np.ndarray, path: str) -> None:
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("no matplotlib: no PNG", file=sys.stderr)
+        return
+    figure, axes = plt.subplots(len(KEYS), 1, sharex=True, figsize=(14, 12))
+    for axis, key in zip(axes, KEYS):
+        for stem in found["stems"]:
+            if stem[key] is not None:
+                axis.step(beats, stem[key], where="post", label=stem["name"])
+        axis.set_ylabel(key)
+        axis.legend(loc="upper right")
+    axes[-1].set_xlabel("seconds")
+    figure.savefig(path, dpi=100)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("stems", nargs=4, help="low tops music vocals")
+    parser.add_argument("--analysis", help="a server analysis document with `beats`")
+    parser.add_argument("--bpm", type=float, default=128.0)
+    parser.add_argument("--first", type=float, default=0.0, help="the first beat in seconds")
+    parser.add_argument("--png", help="also draw the curves into this PNG")
+    args = parser.parse_args()
+    stems, rate = _load(args.stems)
+    beats = _beats(args, max(len(a) for a in stems.values()) / rate)
+    found = curves.beat_curves(stems, rate, beats)
+    _print(found, beats)
+    if args.png:
+        _png(found, beats, args.png)
+
+
+if __name__ == "__main__":
+    main()
