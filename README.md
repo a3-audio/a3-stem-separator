@@ -211,10 +211,18 @@ confidence: `analysis/cues.py`. They are phrase starts, not drops: Tunes offers 
 suggestions and never writes them by itself. A failing cue model costs only the cues: the result
 then has `cues: []` and a line in `warnings`, beats and events stand.
 
+From the stems (not from the mix alone) the analysis also carries **curves**: per beat of the
+grid and per stem the level, the attacks, the brightness (spectral centroid), the noisiness
+(spectral flatness) and, for `music` and `vocals`, the dominant pitch (YIN, 50-1000 Hz).
+Signal processing, numpy only: `analysis/curves.py`; the fields are in `service/api-v1.md`
+section 3.10. To look at them on a real set: `bin/curves-print low.flac tops.flac music.flac
+vocals.flac --analysis analysis.json [--png curves.png]` (or `--bpm 128 --first 0.12` for a
+steady grid; the PNG needs matplotlib).
+
 The Beat This! checkpoint and the CUE-DETR weights (`config.json` and `model.safetensors`,
 166 MB, under `cue-detr/<revision>/`) are fetched into the weights folder on the first analysis,
 checked against their pinned sha256. CPU time for the features and rules: about 6 s for an
-8-minute set; Beat This! and CUE-DETR (about 5 s a track on a T4 in the evaluation) are
+8-minute set, plus about 12 s for the curves; Beat This! and CUE-DETR (about 5 s a track on a T4 in the evaluation) are
 measured on the GPU at the first deploy.
 
 ### Prepare: one upload for everything (API 1.2)
@@ -222,8 +230,8 @@ measured on the GPU at the first deploy.
 A **prepare** job ([`service/api-v1.md`](service/api-v1.md) section 3.11) takes the original once
 and does both: in the one worker, Beat This! and CUE-DETR run on the original in a second thread
 while the separation runs, and their grid is served at once (`partial_analysis` in the status,
-`GET .../analysis` with `complete: false`); when the stems are written, the event rules run on
-them (full confidence) on that grid, and the job is `done` with stems and the final analysis.
+`GET .../analysis` with `complete: false`); when the stems are written, the event rules and the curves run
+on them (full confidence) on that grid, and the job is `done` with stems and the final analysis.
 Nothing is uploaded a second time. GPU time per track is about the separation's plus a few
 seconds of CPU for the events (unmeasured on Modal).
 
