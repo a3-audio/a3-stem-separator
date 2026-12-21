@@ -66,3 +66,19 @@ class LocalAnalyzer:
         result = analysis.analyze(audio, sample_rate, stem_names, self._tracker,
                                   cue_detector=self._cue_detector, on_stage=on_stage)
         return Analysis(result, time.monotonic() - started, self._device_name)
+
+    def analyze_grid(self, audio: np.ndarray, sample_rate: int,
+                     on_stage: analysis.StageFn = lambda text, progress: None) -> Analysis:
+        """A prepare job's first half: grid and cues of the original (`complete` false)."""
+        started = time.monotonic()
+        self._ensure_tracker()
+        result = analysis.analyze_grid(audio, sample_rate, self._tracker,
+                                       cue_detector=self._cue_detector, on_stage=on_stage)
+        return Analysis(result, time.monotonic() - started, self._device_name)
+
+    def add_events(self, grid: dict, stems: np.ndarray, stem_names, sample_rate: int,
+                   on_stage: analysis.StageFn = lambda text, progress: None) -> Analysis:
+        """A prepare job's second half: the events from the separated stems, on the CPU."""
+        started = time.monotonic()
+        result = analysis.add_events(grid, stems, stem_names, sample_rate, on_stage=on_stage)
+        return Analysis(result, time.monotonic() - started, self._device_name)

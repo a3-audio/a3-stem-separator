@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The analyze job's result: beats, tempo, events and cues as the JSON A3 Tunes reads (schema 1).
 
+A prepare job (API 1.2) makes the same document in two halves: `analyze_grid` on the original,
+then `add_events` on the separated stems.
+
 Input: either the mix (1 or 2 channels) or the four stems as eight channels, each stem a stereo
 pair in the order of `stem_names`. Events from the mix alone are scaled by MIX_CONFIDENCE: without
 stems, bass and drums are guessed from bands of the whole mix.
@@ -71,30 +74,79 @@ def _event_json(event: rules.Event, bar_edges: np.ndarray, scale: float) -> dict
             "evidence": event.evidence}
 
 
+def _events(mono_or_stems: dict | np.ndarray, sample_rate: int, beats: np.ndarray,
+            downbeats: np.ndarray, duration: float, on_stage: StageFn) -> list[dict]:
+    """Events from the stems (a dict by name) at full confidence, or from the mix (an array)."""
+    if not len(downbeats):
+        return []
+    stems = mono_or_stems if isinstance(mono_or_stems, dict) else None
+    on_stage("features", 0.5)
+    roles = track.roles_from_stems(stems) if stems else track.roles_from_mix(mono_or_stems)
+    kick = track.kick_in_bass(stems) if stems else True  # the mix holds its kick
+    features = track.measure(roles, sample_rate, beats, downbeats, duration, kick)
+    on_stage("events", 0.9)
+    scale = 1.0 if stems else MIX_CONFIDENCE
+    return [_event_json(event, features.bar_edges, scale)
+            for event in rules.detect_events(features)]
+
+
+def _document(bpm: float, steady: float, beats, downbeats, found_events: list,
+              found_cues: list, warnings: list[str], complete: bool) -> dict:
+    return {"schema": SCHEMA, "analyzer": dict(ANALYZER),
+            "tempo": {"bpm": round(bpm, 2), "confidence": round(steady, 3)},
+            "beats": _times(beats), "downbeats": _times(downbeats),
+            "events": found_events, "cues": found_cues, "complete": complete,
+            "warnings": warnings}
+
+
+def _track_beats(beat_tracker: BeatTracker, mono: np.ndarray,
+                 sample_rate: int) -> tuple[np.ndarray, np.ndarray]:
+    beats, downbeats = (np.asarray(found, dtype=np.float64)
+                        for found in beat_tracker(mono, sample_rate))
+    return beats, downbeats
+
+
 def analyze(audio: np.ndarray, sample_rate: int, stem_names, beat_tracker: BeatTracker,
             cue_detector: CueDetector = no_cues, on_stage: StageFn = _ignore) -> dict:
     mono, stems = _split(audio, stem_names)
     duration = len(mono) / sample_rate
     on_stage("beats", 0.1)
-    beats, downbeats = (np.asarray(found, dtype=np.float64)
-                        for found in beat_tracker(mono, sample_rate))
+    beats, downbeats = _track_beats(beat_tracker, mono, sample_rate)
     bpm, steady = fx.tempo_from_beats(beats)
-    found_events: list[dict] = []
-    if len(downbeats):
-        on_stage("features", 0.5)
-        roles = track.roles_from_stems(stems) if stems else track.roles_from_mix(mono)
-        kick = track.kick_in_bass(stems) if stems else True  # the mix holds its kick
-        features = track.measure(roles, sample_rate, beats, downbeats, duration, kick)
-        on_stage("events", 0.9)
-        scale = 1.0 if stems else MIX_CONFIDENCE
-        found_events = [_event_json(event, features.bar_edges, scale)
-                        for event in rules.detect_events(features)]
+    found_events = _events(stems or mono, sample_rate, beats, downbeats, duration, on_stage)
     on_stage("cues", 0.95)
     found_cues, warnings = _cues(cue_detector, mono, sample_rate, beats, downbeats)
-    return {"schema": SCHEMA, "analyzer": dict(ANALYZER),
-            "tempo": {"bpm": round(bpm, 2), "confidence": round(steady, 3)},
-            "beats": _times(beats), "downbeats": _times(downbeats),
-            "events": found_events, "cues": found_cues, "warnings": warnings}
+    return _document(bpm, steady, beats, downbeats, found_events, found_cues, warnings, True)
+
+
+def analyze_grid(audio: np.ndarray, sample_rate: int, beat_tracker: BeatTracker,
+                 cue_detector: CueDetector = no_cues, on_stage: StageFn = _ignore) -> dict:
+    """The first half of a prepare job: grid, tempo and cues of the original, no events yet
+    (`complete` false)."""
+    mono, _ = _split(audio, None)
+    on_stage("beats", 0.1)
+    beats, downbeats = _track_beats(beat_tracker, mono, sample_rate)
+    bpm, steady = fx.tempo_from_beats(beats)
+    on_stage("cues", 0.5)
+    found_cues, warnings = _cues(cue_detector, mono, sample_rate, beats, downbeats)
+    return _document(bpm, steady, beats, downbeats, [], found_cues, warnings, False)
+
+
+def add_events(grid: dict, stems: np.ndarray, stem_names, sample_rate: int,
+               on_stage: StageFn = _ignore) -> dict:
+    """The second half of a prepare job: the events from the separated stems ((4, frames, 2),
+    named in that order) on the grid's beats, at full confidence. `grid` stays unchanged."""
+    stems = np.asarray(stems)
+    if stems.ndim != 3 or stems.shape[0] != STEM_COUNT or len(stem_names) != STEM_COUNT:
+        raise ValueError(f"four stems as (4, frames, channels) are expected, got "
+                         f"{stems.shape} and {len(stem_names)} names")
+    by_name = {name: stems[i].astype(np.float64).mean(axis=1)
+               for i, name in enumerate(stem_names)}
+    beats = np.asarray(grid["beats"], dtype=np.float64)
+    downbeats = np.asarray(grid["downbeats"], dtype=np.float64)
+    duration = stems.shape[1] / sample_rate
+    found_events = _events(by_name, sample_rate, beats, downbeats, duration, on_stage)
+    return {**grid, "events": found_events, "complete": True}
 
 
 def _cues(cue_detector: CueDetector, mono: np.ndarray, sample_rate: int, beats: np.ndarray,
@@ -203,6 +255,8 @@ def validate_result(result: dict) -> None:
     _check_order(found)
     if "cues" in result:
         _check_cues(result["cues"])
+    if not isinstance(result.get("complete", True), bool):
+        _fail("complete must be a boolean")
     warnings = result.get("warnings", [])
     if not isinstance(warnings, list) or not all(isinstance(w, str) for w in warnings):
         _fail("warnings must be a list of strings")

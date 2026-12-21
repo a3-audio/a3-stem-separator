@@ -148,6 +148,70 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(stages[-1], "cues")
 
 
+def stems_as_separated() -> np.ndarray:
+    """The four stems as the separator returns them: (4, frames, 2)."""
+    stems = signals.make_stems()
+    return np.stack([np.stack([stems[name]] * 2, axis=1) for name in STEM_NAMES])
+
+
+class GridThenEventsTest(unittest.TestCase):
+    """A prepare job (API 1.2): the grid from the original first, the events from the stems
+    later, on that grid."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.calls = []
+        mix = sum(signals.make_stems().values())
+        cls.grid = analyze.analyze_grid(np.stack([mix, mix], axis=1), signals.SAMPLE_RATE,
+                                        grid_tracker(cls.calls))
+        cls.final = analyze.add_events(cls.grid, stems_as_separated(), STEM_NAMES,
+                                       signals.SAMPLE_RATE)
+
+    def test_the_grid_is_a_valid_incomplete_analysis_without_events(self):
+        analyze.validate_result(self.grid)
+        self.assertEqual((self.grid["complete"], self.grid["events"]), (False, []))
+        self.assertEqual(len(self.grid["downbeats"]), signals.BARS)
+        self.assertEqual(self.calls, [((len(stems_as_separated()[0]),), signals.SAMPLE_RATE)])
+
+    def test_the_final_document_keeps_the_grid_and_adds_events_from_the_stems(self):
+        analyze.validate_result(self.final)
+        self.assertTrue(self.final["complete"])
+        for name in ("schema", "analyzer", "tempo", "beats", "downbeats", "cues", "warnings"):
+            self.assertEqual(self.final[name], self.grid[name], name)
+        from_stems = analyze.analyze(stems_as_channels(), signals.SAMPLE_RATE, STEM_NAMES,
+                                     grid_tracker())
+        self.assertEqual([(e["kind"], e["start_bar"], e["end_bar"], e["confidence"])
+                          for e in self.final["events"]],
+                         [(e["kind"], e["start_bar"], e["end_bar"], e["confidence"])
+                          for e in from_stems["events"]])
+
+    def test_the_grid_is_not_changed_in_place(self):
+        self.assertEqual(self.grid["events"], [])
+
+    def test_stems_must_be_four_stereo_with_four_names(self):
+        with self.assertRaises(ValueError):
+            analyze.add_events(self.grid, stems_as_separated()[:3], STEM_NAMES[:3],
+                               signals.SAMPLE_RATE)
+
+    def test_no_downbeats_no_events(self):
+        grid = analyze.analyze_grid(np.zeros((22050, 2)), 22050, lambda m, s: ([], []))
+        final = analyze.add_events(grid, np.zeros((4, 22050, 2)), STEM_NAMES, 22050)
+        analyze.validate_result(final)
+        self.assertEqual((final["events"], final["complete"]), ([], True))
+
+
+class CompleteFieldTest(unittest.TestCase):
+    def test_analyze_marks_its_result_complete(self):
+        result = analyze.analyze(np.zeros((22050, 2)), 22050, None, lambda m, s: ([], []))
+        self.assertIs(result["complete"], True)
+
+    def test_complete_must_be_a_boolean_when_present(self):
+        result = analyze.analyze(np.zeros((22050, 2)), 22050, None, lambda m, s: ([], []))
+        result["complete"] = "yes"
+        with self.assertRaises(ValueError):
+            analyze.validate_result(result)
+
+
 class ValidateTest(unittest.TestCase):
     def valid(self) -> dict:
         return {"schema": 1, "analyzer": dict(analyze.ANALYZER),
@@ -236,6 +300,21 @@ class LocalAnalyzerTest(unittest.TestCase):
         self.assertEqual(self.run_with("cpu", cuda=True)[0], ["cpu"])
         made, done = self.run_with("auto", cuda=False)
         self.assertEqual((made, done.device), (["cpu"], "cpu"))
+
+    def test_grid_then_events_load_the_models_once(self):
+        from stemseparator.analysis.local import LocalAnalyzer
+        made = []
+        analyzer = LocalAnalyzer("auto", probe=self.probe(True),
+                                 make_tracker=lambda device: made.append(device) or grid_tracker(),
+                                 make_cue_detector=lambda device: analyze.no_cues)
+        mix = sum(signals.make_stems().values())
+        grid = analyzer.analyze_grid(mix[:, None], signals.SAMPLE_RATE)
+        final = analyzer.add_events(grid.result, stems_as_separated(), STEM_NAMES,
+                                    signals.SAMPLE_RATE)
+        self.assertEqual(made, ["cuda"])
+        self.assertEqual((grid.result["complete"], final.result["complete"]), (False, True))
+        self.assertTrue(final.result["events"])
+        self.assertEqual((grid.device, final.device), ("NVIDIA L4", "NVIDIA L4"))
 
     def test_info_entry_names_the_model_and_its_licence(self):
         from stemseparator.analysis.local import describe
