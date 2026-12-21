@@ -206,9 +206,9 @@ class AnalyzeHttpTest(unittest.TestCase):
         self.assertEqual(headers["etag"], f'"{sha256(body)}"')
         self.assertEqual(json.loads(body), a_result())
 
-    def test_info_speaks_api_1_1_and_lists_the_analyzer(self):
+    def test_info_speaks_api_1_2_and_lists_the_analyzer(self):
         info = json.loads(self.harness.request("GET", "/v1/info")[2])
-        self.assertEqual(info["api"], {"major": 1, "minor": 1})
+        self.assertEqual(info["api"], {"major": 1, "minor": 2})
         self.assertEqual([a["name"] for a in info["analyzers"]], ["a3-analyze"])
         analyzer = info["analyzers"][0]
         self.assertEqual(analyzer["inputs"], ["mix", "stems"])

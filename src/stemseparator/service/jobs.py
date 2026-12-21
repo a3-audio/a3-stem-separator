@@ -42,8 +42,11 @@ log = logging.getLogger("stemseparator.service")
 UPLOADING, QUEUED, RUNNING, DONE, FAILED, CANCELLED = (
     "uploading", "queued", "running", "done", "failed", "cancelled")
 TERMINAL = (DONE, FAILED, CANCELLED)
-SEPARATE, ANALYZE = "separate", "analyze"
-KINDS = (SEPARATE, ANALYZE)
+SEPARATE, ANALYZE, PREPARE = "separate", "analyze", "prepare"
+KINDS = (SEPARATE, ANALYZE, PREPARE)
+# A prepare job's progress: the separation fills 0..0.9, then the stems and the events.
+PREPARE_SEPARATION_SHARE = 0.9
+PREPARE_EVENTS_PROGRESS = 0.95
 MIX_CHANNELS = (1, 2)
 STEM_UPLOAD_CHANNELS = (8,)  # four stereo stems, side by side, for the analyze job
 FORMATS = ("flac", "wav", "aiff")
@@ -159,7 +162,11 @@ class CreateRequest:
 
     @property
     def key(self) -> str:
-        return f"{self.sha256}:{ANALYZE if self.kind == ANALYZE else self.model_set}"
+        if self.kind == ANALYZE:
+            return f"{self.sha256}:{ANALYZE}"
+        if self.kind == PREPARE:
+            return f"{self.sha256}:{PREPARE}:{self.model_set}"
+        return f"{self.sha256}:{self.model_set}"
 
     @property
     def channels(self) -> tuple[int, ...]:
@@ -178,7 +185,7 @@ class CreateRequest:
             model_set, stems = None, _stem_names(body.get("stems"))
         else:
             if body.get("stems") is not None:
-                raise bad_request("'stems' belongs to an analysis")
+                raise bad_request("'stems' belongs to an analysis of stems")
             model_set, stems = _field(body, "model_set", str, "a string"), None
         request = cls(model_set=model_set,
                       bytes=_field(body, "bytes", int, "an integer"),
@@ -191,7 +198,8 @@ class CreateRequest:
             raise bad_request("'sha256' must be 64 lower-case hex digits")
         if key != request.key:
             raise bad_request("Idempotency-Key must be <sha256>:<model_set> of this body "
-                              "(<sha256>:analyze for an analysis)")
+                              "(<sha256>:analyze for an analysis, <sha256>:prepare:<model_set> "
+                              "for a prepare job)")
         return request
 
 
@@ -224,6 +232,8 @@ class Job:
     error: dict | None = None
     finished_at: float | None = None
     deadline: float | None = None
+    grid: dict | None = None  # a prepare job's grid document, once its grid thread is through
+    partial: dict | None = None  # {bytes, sha256} of that document
     upload_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
@@ -237,6 +247,11 @@ class Job:
     @property
     def analysis_path(self) -> Path:
         return self.folder / "analysis.json"
+
+    @property
+    def grid_path(self) -> Path:
+        """A prepare job's grid document; the final one goes to analysis_path."""
+        return self.folder / "grid.json"
 
     @property
     def channels(self) -> tuple[int, ...]:
@@ -332,6 +347,37 @@ def _checked_stems(separation) -> tuple[np.ndarray, tuple[str, ...]]:
     except SeparatorError as error:
         raise _broken(str(error)) from None
     return stems, names
+
+
+def _lowered_stems(separation) -> tuple[np.ndarray, tuple[str, ...], float]:
+    stems, names = _checked_stems(separation)
+    try:
+        lowered, gain = lower_to_avoid_clipping(stems)
+    except ValueError as error:
+        raise JobFailure("stems_out_of_range", str(error), False) from None
+    return lowered, names, float(gain)
+
+
+def _separation_result(separation, names: tuple[str, ...], files: list[dict],
+                       gain: float) -> dict:
+    return {"stem_names": list(names), "files": files, "sample_rate": OUTPUT_SAMPLE_RATE,
+            "gain": gain, "gpu_seconds": float(separation.gpu_seconds),
+            "gpu": str(separation.gpu), "residual_db": _json_number(separation.residual_db),
+            "analysis": None}
+
+
+def _analysis_text(result: dict) -> bytes:
+    """The document as served; a result that breaks the contract is broken_output."""
+    try:
+        validate_result(result)
+        return json.dumps(result, allow_nan=False).encode("utf-8")
+    except ValueError as error:
+        raise _broken(str(error)) from None
+
+
+def _analysis_entry(text: bytes, result: dict) -> dict:
+    return {"bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(),
+            "events": len(result["events"])}
 
 
 def _json_number(value: float) -> float | None:
@@ -481,8 +527,12 @@ class JobStore:
     def analysis(self, job_id: str) -> Path:
         with self._session():
             job = self._job(job_id)
-            if job.kind != ANALYZE:
+            if job.kind == SEPARATE:
                 raise wrong_state("the job is a separation, not an analysis")
+            if job.kind == PREPARE and job.state == RUNNING:
+                if job.partial is None:
+                    raise wrong_state("the job is running and its grid is not ready")
+                return job.grid_path
             if job.state != DONE:
                 raise wrong_state(f"the job is {job.state}, not done")
             return job.analysis_path
@@ -504,14 +554,14 @@ class JobStore:
     # -- checks
 
     def _check_create_limits(self, request: CreateRequest) -> None:
-        if request.kind == ANALYZE and self._analyzer is None:
-            raise bad_request("this server does not run analyze jobs")
+        if request.kind in (ANALYZE, PREPARE) and self._analyzer is None:
+            raise bad_request(f"this server does not run {request.kind} jobs")
         if request.bytes > self.limits.max_upload_bytes:
             raise ApiError(413, "too_large",
                            f"the track is larger than {self.limits.max_upload_bytes} bytes")
         if request.format not in FORMATS:
             raise unsupported_format(unsupported_format_message(request.format.upper()))
-        if request.kind == SEPARATE and request.model_set not in MODEL_SETS:
+        if request.kind != ANALYZE and request.model_set not in MODEL_SETS:
             raise ApiError(422, "unknown_model_set", f"unknown model set '{request.model_set}'")
 
     def _check_capacity(self, request: CreateRequest) -> None:
@@ -674,7 +724,9 @@ class JobStore:
         return {"job": job.id, "kind": job.kind, "state": job.state, "stage": job.stage,
                 "progress": float(job.progress), "queue_position": self._queue_position(job),
                 "upload_offset": job.offset, "audio_seconds": job.audio_seconds,
-                "model_set": job.model_set, "result": job.result, "error": job.error,
+                "model_set": job.model_set,
+                "partial_analysis": job.partial if job.state == RUNNING else None,
+                "result": job.result, "error": job.error,
                 "expires_at": self._expires_at(job)}
 
     # -- the worker
@@ -712,6 +764,8 @@ class JobStore:
         self._still_running(job)
         if job.kind == ANALYZE:
             return self._analyze(job, audio, sample_rate)
+        if job.kind == PREPARE:
+            return self._prepare(job, audio, sample_rate)
         separation = self._separator.separate(audio, sample_rate, job.model_set,
                                               on_stage=self._stage_reporter(job))
         del audio
@@ -727,16 +781,67 @@ class JobStore:
                                       on_stage=self._stage_reporter(job))
         del audio
         self._still_running(job)
-        try:
-            validate_result(done.result)
-            text = json.dumps(done.result, allow_nan=False).encode("utf-8")
-        except ValueError as error:
-            raise _broken(str(error)) from None
+        text = _analysis_text(done.result)
         job.analysis_path.write_bytes(text)
         return {"stem_names": None, "files": None, "sample_rate": None, "gain": None,
                 "gpu_seconds": float(done.seconds), "gpu": str(done.device), "residual_db": None,
-                "analysis": {"bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(),
-                             "events": len(done.result["events"])}}
+                "analysis": _analysis_entry(text, done.result)}
+
+    def _prepare(self, job: Job, audio: np.ndarray, sample_rate: int) -> dict:
+        """The separation on this thread, the grid of the original on a second one (API 1.2
+        section 3.11); then the events from the written stems on that grid."""
+        started = self._clock()
+        grid_thread = threading.Thread(target=self._grid, args=(job, audio, sample_rate),
+                                       name="a3sep-grid", daemon=True)
+        grid_thread.start()
+        try:
+            separation = self._separator.separate(
+                audio, sample_rate, job.model_set,
+                on_stage=self._stage_reporter(job, PREPARE_SEPARATION_SHARE))
+            del audio
+            self._still_running(job)
+            with self._lock:
+                job.stage, job.progress = "writing stems", PREPARE_SEPARATION_SHARE
+            stems, names, gain = _lowered_stems(separation)
+            files = self._write_files(job, stems, names)
+        finally:
+            # The grid thread writes into the job's folder: it ends before the worker lets go.
+            grid_thread.join()
+        self._still_running(job)  # a failed grid has failed the job
+        with self._lock:
+            job.stage, job.progress = "events", PREPARE_EVENTS_PROGRESS
+        done = self._analyzer.add_events(job.grid, stems, names, OUTPUT_SAMPLE_RATE,
+                                         on_stage=self._stop_check(job))
+        self._still_running(job)
+        text = _analysis_text(done.result)
+        job.analysis_path.write_bytes(text)
+        result = _separation_result(separation, names, files, gain)
+        result["gpu_seconds"] = float(self._clock() - started)
+        result["analysis"] = _analysis_entry(text, done.result)
+        return result
+
+    def _grid(self, job: Job, audio: np.ndarray, sample_rate: int) -> None:
+        """A prepare job's grid thread: success publishes the grid, failure fails the job."""
+        try:
+            done = self._analyzer.analyze_grid(audio, sample_rate,
+                                               on_stage=self._stop_check(job))
+            text = _analysis_text(done.result)
+            self._still_running(job)
+            job.grid_path.write_bytes(text)
+        except _Stopped:
+            return
+        except Exception as error:
+            failure = classify(error)
+            with self._lock:
+                if job.state == RUNNING:
+                    self._finish_as(job, FAILED, {"code": failure.code,
+                                                  "message": failure.message,
+                                                  "transient": failure.transient})
+                    job.progress = 0.0
+            return
+        with self._lock:
+            job.grid = done.result
+            job.partial = {"bytes": len(text), "sha256": hashlib.sha256(text).hexdigest()}
 
     def _still_running(self, job: Job) -> None:
         with self._lock:
@@ -745,28 +850,29 @@ class JobStore:
             if job.state != RUNNING:
                 raise _Stopped
 
-    def _stage_reporter(self, job: Job) -> Callable[[str, float], None]:
+    def _stage_reporter(self, job: Job, share: float = 1.0) -> Callable[[str, float], None]:
         def report(text: str, progress: float) -> None:
             self._still_running(job)
             with self._lock:
-                job.stage, job.progress = text, progress
+                job.stage, job.progress = text, round(progress * share, 2)
         return report
 
+    def _stop_check(self, job: Job) -> Callable[[str, float], None]:
+        """For work beside the separation: stops with the job, leaves its stage alone."""
+        return lambda text, progress: self._still_running(job)
+
     def _write_stems(self, job: Job, separation) -> dict:
-        stems, names = _checked_stems(separation)
-        try:
-            lowered, gain = lower_to_avoid_clipping(stems)
-        except ValueError as error:
-            raise JobFailure("stems_out_of_range", str(error), False) from None
+        stems, names, gain = _lowered_stems(separation)
+        files = self._write_files(job, stems, names)
+        return _separation_result(separation, names, files, gain)
+
+    def _write_files(self, job: Job, stems: np.ndarray, names: tuple[str, ...]) -> list[dict]:
         files = []
-        for n, (name, stem) in enumerate(zip(names, lowered), start=1):
+        for n, (name, stem) in enumerate(zip(names, stems), start=1):
             write_stem_24bit(job.stem_path(n), stem, OUTPUT_SAMPLE_RATE)
             size, digest = _file_digest(job.stem_path(n))
             files.append({"n": n, "name": name, "bytes": size, "sha256": digest})
-        return {"stem_names": list(names), "files": files, "sample_rate": OUTPUT_SAMPLE_RATE,
-                "gain": float(gain), "gpu_seconds": float(separation.gpu_seconds),
-                "gpu": str(separation.gpu), "residual_db": _json_number(separation.residual_db),
-                "analysis": None}
+        return files
 
     def _settle(self, job: Job, outcome: dict | JobFailure | None) -> None:
         with self._lock:

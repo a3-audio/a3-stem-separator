@@ -13,7 +13,7 @@ from stemseparator.remote import runner
 from stemseparator.remote.registry import DEFAULT_MODEL_SET, MODEL_SETS, MODELS, MSST_COMMIT
 from stemseparator.service.jobs import FORMATS, Limits
 
-API_MAJOR, API_MINOR = 1, 1
+API_MAJOR, API_MINOR = 1, 2
 CHANNELS = (1, 2)
 # Set by the image build (13.6c); a source checkout reports what it is.
 IMAGE_VERSION_ENV = "A3SEP_IMAGE_VERSION"

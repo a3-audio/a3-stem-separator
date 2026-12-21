@@ -298,7 +298,8 @@ class StartTest(StoreTestCase):
         self.assertEqual(status, {
             "job": job, "kind": "separate", "state": "queued", "stage": "queued", "progress": 0.0,
             "queue_position": 0, "upload_offset": len(data), "audio_seconds": 0.5,
-            "model_set": "space4", "result": None, "error": None, "expires_at": None})
+            "model_set": "space4", "partial_analysis": None, "result": None, "error": None,
+            "expires_at": None})
 
     def test_start_again_returns_the_status_and_queues_once(self):
         job = self.created(wav_bytes())

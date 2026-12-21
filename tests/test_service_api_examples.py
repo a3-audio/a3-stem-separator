@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Raphael Eismann
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The server produces every fixture of service/api-v1/examples/ for its case, and replays
-transcript.json request by request through a real socket.
+transcript.json, transcript-analyze.json and transcript-prepare.json request by request through a
+real socket.
 
 What the fixtures leave open is bound, not ignored (api-v1.md section 11): the job id, the
 SHA-256 placeholders of upload and stems, the stems' sizes (real FLAC files cannot have the
@@ -26,8 +27,9 @@ from stemseparator.separator import SeparatorError
 from stemseparator.service import jobs
 from stemseparator.service.jobs import Limits
 from tests.service_support import (
-    TOKEN, Harness, HeldSeparator, noise_stems, padded_flac, sha256, silent_flac)
+    TOKEN, Harness, HeldSeparator, noise_stems, padded_flac, sha256, silent_flac, wait_until)
 from tests.test_service_analyze import FakeAnalyzer
+from tests.test_service_prepare import PreparingAnalyzer
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "service" / "api-v1" / "examples"
 FIXTURE_JOB = "j_7283f147d60d7eff2ad40e9c7bc915fb"
@@ -381,6 +383,65 @@ class AnalyzeTranscriptTest(ExampleTestCase):
 
     def request_body(self, request, headers) -> bytes:
         data = analyze_upload()
+        self.assertEqual(len(data), request["binary"]["bytes"])
+        return data
+
+
+PREPARE_JOB = "j_" + sha256(b"prepare-job")[:32]
+PREPARE_UPLOAD_SHA = sha256(b"prepare-upload")
+
+
+def prepare_upload() -> bytes:
+    """8 s of stereo silence, the fixtures' 1,306-byte FLAC: the original, uploaded once."""
+    buffer = io.BytesIO()
+    sf.write(buffer, np.zeros((44100 * 8, 2), dtype=np.float32), 44100, format="FLAC",
+             subtype="PCM_16")
+    return buffer.getvalue()
+
+
+class PrepareTranscriptTest(ExampleTestCase):
+    """transcript-prepare.json (API 1.2) replayed: the grid thread and the separation are held
+    at gates so every status of the transcript is reached in its order."""
+
+    def test_replay(self):
+        transcript = load("transcript-prepare.json")
+        separator = HeldSeparator(hold_at=(0, 1))
+        analyzer = PreparingAnalyzer(load("analysis.json")["response"]["json"], hold_grid=True)
+        harness = self.server(separator=separator, analyzer=analyzer)
+        self.binding.strings[PREPARE_UPLOAD_SHA] = sha256(prepare_upload())
+        for index, exchange in enumerate(transcript["exchanges"]):
+            label = f"transcript-prepare #{index}: {exchange['description']}"
+            request, expected = exchange["request"], exchange["response"]
+            self.before_prepare(index, harness, separator, analyzer)
+            actual = self.send(request)
+            if request["path"] == "/v1/jobs":
+                self.binding.bind_job(PREPARE_JOB, json.loads(actual[2])["job"])
+            if expected.get("json", {}).get("result"):
+                self.binding.bind_result(expected["json"]["result"],
+                                         json.loads(actual[2])["result"])
+            self.check(label, expected, actual)
+
+    def before_prepare(self, index, harness, separator, analyzer):
+        if index == 2:
+            harness.clock.set("2026-11-30T20:00:30Z")
+        elif index == 3:
+            self.assertTrue(separator.gate(0).reached.wait(10))
+            self.assertTrue(analyzer.gate.reached.wait(10))
+        elif index == 5:
+            analyzer.gate.opened.set()
+            wait_until(lambda: harness.store.status(self.job())["partial_analysis"] is not None)
+            separator.gate(0).opened.set()
+            self.assertTrue(separator.gate(1).reached.wait(10))
+        elif index == 7:
+            harness.clock.set("2026-11-30T20:09:30Z")
+            separator.gate(1).opened.set()
+            harness.wait_idle()
+
+    def job(self) -> str:
+        return self.binding.strings[PREPARE_JOB]
+
+    def request_body(self, request, headers) -> bytes:
+        data = prepare_upload()
         self.assertEqual(len(data), request["binary"]["bytes"])
         return data
 
